@@ -1,0 +1,1559 @@
+{
+  "meta": {
+    "cell": 64,
+    "cols": 12,
+    "rows": 8,
+    "sheet_size": [
+      768,
+      512
+    ],
+    "tile": {
+      "w": 64,
+      "h": 32,
+      "diamond_centre_in_cell": [
+        32,
+        48
+      ]
+    },
+    "anchors": {
+      "tile": [
+        32,
+        48
+      ],
+      "upright": [
+        32,
+        48
+      ],
+      "centre": [
+        32,
+        32
+      ]
+    },
+    "note": "Rendering rule: blit(frame, screen_pos - anchor)."
+  },
+  "frames": {
+    "tile_grass_a": {
+      "row": 0,
+      "col": 0,
+      "rect": [
+        0,
+        0,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "tile"
+    },
+    "tile_grass_b": {
+      "row": 0,
+      "col": 1,
+      "rect": [
+        64,
+        0,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "tile"
+    },
+    "tile_grass_flowers": {
+      "row": 0,
+      "col": 2,
+      "rect": [
+        128,
+        0,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "tile"
+    },
+    "tile_path": {
+      "row": 0,
+      "col": 3,
+      "rect": [
+        192,
+        0,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "tile"
+    },
+    "tile_sand": {
+      "row": 0,
+      "col": 4,
+      "rect": [
+        256,
+        0,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "tile"
+    },
+    "tile_stone": {
+      "row": 0,
+      "col": 5,
+      "rect": [
+        320,
+        0,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "tile"
+    },
+    "tile_moss": {
+      "row": 0,
+      "col": 6,
+      "rect": [
+        384,
+        0,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "tile"
+    },
+    "tile_water_0": {
+      "row": 0,
+      "col": 7,
+      "rect": [
+        448,
+        0,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "tile"
+    },
+    "tile_water_1": {
+      "row": 0,
+      "col": 8,
+      "rect": [
+        512,
+        0,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "tile"
+    },
+    "tile_water_2": {
+      "row": 0,
+      "col": 9,
+      "rect": [
+        576,
+        0,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "tile"
+    },
+    "tile_waste": {
+      "row": 0,
+      "col": 10,
+      "rect": [
+        640,
+        0,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "tile"
+    },
+    "tile_cobble": {
+      "row": 0,
+      "col": 11,
+      "rect": [
+        704,
+        0,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "tile"
+    },
+    "prop_pine": {
+      "row": 1,
+      "col": 0,
+      "rect": [
+        0,
+        64,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "prop"
+    },
+    "prop_tree": {
+      "row": 1,
+      "col": 1,
+      "rect": [
+        64,
+        64,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "prop"
+    },
+    "prop_bush": {
+      "row": 1,
+      "col": 2,
+      "rect": [
+        128,
+        64,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "prop"
+    },
+    "prop_boulder": {
+      "row": 1,
+      "col": 3,
+      "rect": [
+        192,
+        64,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "prop"
+    },
+    "prop_crystal_4": {
+      "row": 1,
+      "col": 4,
+      "rect": [
+        256,
+        64,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "prop"
+    },
+    "prop_crystal_3": {
+      "row": 1,
+      "col": 5,
+      "rect": [
+        320,
+        64,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "prop"
+    },
+    "prop_crystal_2": {
+      "row": 1,
+      "col": 6,
+      "rect": [
+        384,
+        64,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "prop"
+    },
+    "prop_crystal_1": {
+      "row": 1,
+      "col": 7,
+      "rect": [
+        448,
+        64,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "prop"
+    },
+    "prop_stump": {
+      "row": 1,
+      "col": 8,
+      "rect": [
+        512,
+        64,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "prop"
+    },
+    "decal_rocks": {
+      "row": 1,
+      "col": 9,
+      "rect": [
+        576,
+        64,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "prop"
+    },
+    "decal_flowers": {
+      "row": 1,
+      "col": 10,
+      "rect": [
+        640,
+        64,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "prop"
+    },
+    "decal_grass": {
+      "row": 1,
+      "col": 11,
+      "rect": [
+        704,
+        64,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "prop"
+    },
+    "player_sw_walk0": {
+      "row": 2,
+      "col": 0,
+      "rect": [
+        0,
+        128,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "player"
+    },
+    "player_sw_walk1": {
+      "row": 2,
+      "col": 1,
+      "rect": [
+        64,
+        128,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "player"
+    },
+    "player_sw_walk2": {
+      "row": 2,
+      "col": 2,
+      "rect": [
+        128,
+        128,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "player"
+    },
+    "player_sw_walk3": {
+      "row": 2,
+      "col": 3,
+      "rect": [
+        192,
+        128,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "player"
+    },
+    "player_sw_mine0": {
+      "row": 2,
+      "col": 4,
+      "rect": [
+        256,
+        128,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "player"
+    },
+    "player_sw_mine1": {
+      "row": 2,
+      "col": 5,
+      "rect": [
+        320,
+        128,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "player"
+    },
+    "player_se_walk0": {
+      "row": 2,
+      "col": 6,
+      "rect": [
+        384,
+        128,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "player"
+    },
+    "player_se_walk1": {
+      "row": 2,
+      "col": 7,
+      "rect": [
+        448,
+        128,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "player"
+    },
+    "player_se_walk2": {
+      "row": 2,
+      "col": 8,
+      "rect": [
+        512,
+        128,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "player"
+    },
+    "player_se_walk3": {
+      "row": 2,
+      "col": 9,
+      "rect": [
+        576,
+        128,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "player"
+    },
+    "player_se_mine0": {
+      "row": 2,
+      "col": 10,
+      "rect": [
+        640,
+        128,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "player"
+    },
+    "player_se_mine1": {
+      "row": 2,
+      "col": 11,
+      "rect": [
+        704,
+        128,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "player"
+    },
+    "player_nw_walk0": {
+      "row": 3,
+      "col": 0,
+      "rect": [
+        0,
+        192,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "player"
+    },
+    "player_nw_walk1": {
+      "row": 3,
+      "col": 1,
+      "rect": [
+        64,
+        192,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "player"
+    },
+    "player_nw_walk2": {
+      "row": 3,
+      "col": 2,
+      "rect": [
+        128,
+        192,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "player"
+    },
+    "player_nw_walk3": {
+      "row": 3,
+      "col": 3,
+      "rect": [
+        192,
+        192,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "player"
+    },
+    "player_nw_mine0": {
+      "row": 3,
+      "col": 4,
+      "rect": [
+        256,
+        192,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "player"
+    },
+    "player_nw_mine1": {
+      "row": 3,
+      "col": 5,
+      "rect": [
+        320,
+        192,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "player"
+    },
+    "player_ne_walk0": {
+      "row": 3,
+      "col": 6,
+      "rect": [
+        384,
+        192,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "player"
+    },
+    "player_ne_walk1": {
+      "row": 3,
+      "col": 7,
+      "rect": [
+        448,
+        192,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "player"
+    },
+    "player_ne_walk2": {
+      "row": 3,
+      "col": 8,
+      "rect": [
+        512,
+        192,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "player"
+    },
+    "player_ne_walk3": {
+      "row": 3,
+      "col": 9,
+      "rect": [
+        576,
+        192,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "player"
+    },
+    "player_ne_mine0": {
+      "row": 3,
+      "col": 10,
+      "rect": [
+        640,
+        192,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "player"
+    },
+    "player_ne_mine1": {
+      "row": 3,
+      "col": 11,
+      "rect": [
+        704,
+        192,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "player"
+    },
+    "slime_green_0": {
+      "row": 4,
+      "col": 0,
+      "rect": [
+        0,
+        256,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_green_1": {
+      "row": 4,
+      "col": 1,
+      "rect": [
+        64,
+        256,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_green_2": {
+      "row": 4,
+      "col": 2,
+      "rect": [
+        128,
+        256,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_green_3": {
+      "row": 4,
+      "col": 3,
+      "rect": [
+        192,
+        256,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_purple_0": {
+      "row": 4,
+      "col": 4,
+      "rect": [
+        256,
+        256,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_purple_1": {
+      "row": 4,
+      "col": 5,
+      "rect": [
+        320,
+        256,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_purple_2": {
+      "row": 4,
+      "col": 6,
+      "rect": [
+        384,
+        256,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_purple_3": {
+      "row": 4,
+      "col": 7,
+      "rect": [
+        448,
+        256,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_brute_0": {
+      "row": 4,
+      "col": 8,
+      "rect": [
+        512,
+        256,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_brute_1": {
+      "row": 4,
+      "col": 9,
+      "rect": [
+        576,
+        256,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_brute_2": {
+      "row": 4,
+      "col": 10,
+      "rect": [
+        640,
+        256,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_brute_3": {
+      "row": 4,
+      "col": 11,
+      "rect": [
+        704,
+        256,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_king_0": {
+      "row": 5,
+      "col": 0,
+      "rect": [
+        0,
+        320,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "boss_fx"
+    },
+    "slime_king_1": {
+      "row": 5,
+      "col": 1,
+      "rect": [
+        64,
+        320,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "boss_fx"
+    },
+    "slime_king_2": {
+      "row": 5,
+      "col": 2,
+      "rect": [
+        128,
+        320,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "boss_fx"
+    },
+    "slime_king_3": {
+      "row": 5,
+      "col": 3,
+      "rect": [
+        192,
+        320,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "boss_fx"
+    },
+    "fx_explosion_0": {
+      "row": 5,
+      "col": 4,
+      "rect": [
+        256,
+        320,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        32
+      ],
+      "category": "boss_fx"
+    },
+    "fx_explosion_1": {
+      "row": 5,
+      "col": 5,
+      "rect": [
+        320,
+        320,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        32
+      ],
+      "category": "boss_fx"
+    },
+    "fx_explosion_2": {
+      "row": 5,
+      "col": 6,
+      "rect": [
+        384,
+        320,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        32
+      ],
+      "category": "boss_fx"
+    },
+    "fx_explosion_3": {
+      "row": 5,
+      "col": 7,
+      "rect": [
+        448,
+        320,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        32
+      ],
+      "category": "boss_fx"
+    },
+    "fx_frost_0": {
+      "row": 5,
+      "col": 8,
+      "rect": [
+        512,
+        320,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        32
+      ],
+      "category": "boss_fx"
+    },
+    "fx_frost_1": {
+      "row": 5,
+      "col": 9,
+      "rect": [
+        576,
+        320,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        32
+      ],
+      "category": "boss_fx"
+    },
+    "fx_frost_2": {
+      "row": 5,
+      "col": 10,
+      "rect": [
+        640,
+        320,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        32
+      ],
+      "category": "boss_fx"
+    },
+    "fx_frost_3": {
+      "row": 5,
+      "col": 11,
+      "rect": [
+        704,
+        320,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        32
+      ],
+      "category": "boss_fx"
+    },
+    "proj_arrow": {
+      "row": 6,
+      "col": 0,
+      "rect": [
+        0,
+        384,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        32
+      ],
+      "category": "icon"
+    },
+    "proj_mortar": {
+      "row": 6,
+      "col": 1,
+      "rect": [
+        64,
+        384,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        32
+      ],
+      "category": "icon"
+    },
+    "icon_crystal": {
+      "row": 6,
+      "col": 2,
+      "rect": [
+        128,
+        384,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        32
+      ],
+      "category": "icon"
+    },
+    "icon_pickaxe": {
+      "row": 6,
+      "col": 3,
+      "rect": [
+        192,
+        384,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        32
+      ],
+      "category": "icon"
+    },
+    "icon_spire": {
+      "row": 6,
+      "col": 4,
+      "rect": [
+        256,
+        384,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        32
+      ],
+      "category": "icon"
+    },
+    "icon_frost": {
+      "row": 6,
+      "col": 5,
+      "rect": [
+        320,
+        384,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        32
+      ],
+      "category": "icon"
+    },
+    "icon_mortar": {
+      "row": 6,
+      "col": 6,
+      "rect": [
+        384,
+        384,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        32
+      ],
+      "category": "icon"
+    },
+    "icon_repair": {
+      "row": 6,
+      "col": 7,
+      "rect": [
+        448,
+        384,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        32
+      ],
+      "category": "icon"
+    },
+    "icon_flame": {
+      "row": 6,
+      "col": 8,
+      "rect": [
+        512,
+        384,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        32
+      ],
+      "category": "icon"
+    },
+    "icon_skull": {
+      "row": 6,
+      "col": 9,
+      "rect": [
+        576,
+        384,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        32
+      ],
+      "category": "icon"
+    },
+    "icon_coin": {
+      "row": 6,
+      "col": 10,
+      "rect": [
+        640,
+        384,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        32
+      ],
+      "category": "icon"
+    },
+    "icon_upgrade": {
+      "row": 6,
+      "col": 11,
+      "rect": [
+        704,
+        384,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        32
+      ],
+      "category": "icon"
+    },
+    "bld_camp": {
+      "row": 7,
+      "col": 0,
+      "rect": [
+        0,
+        448,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "building"
+    },
+    "bld_spire_1": {
+      "row": 7,
+      "col": 1,
+      "rect": [
+        64,
+        448,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "building"
+    },
+    "bld_spire_2": {
+      "row": 7,
+      "col": 2,
+      "rect": [
+        128,
+        448,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "building"
+    },
+    "bld_spire_3": {
+      "row": 7,
+      "col": 3,
+      "rect": [
+        192,
+        448,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "building"
+    },
+    "bld_frost_1": {
+      "row": 7,
+      "col": 4,
+      "rect": [
+        256,
+        448,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "building"
+    },
+    "bld_frost_2": {
+      "row": 7,
+      "col": 5,
+      "rect": [
+        320,
+        448,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "building"
+    },
+    "bld_frost_3": {
+      "row": 7,
+      "col": 6,
+      "rect": [
+        384,
+        448,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "building"
+    },
+    "bld_mortar_1": {
+      "row": 7,
+      "col": 7,
+      "rect": [
+        448,
+        448,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "building"
+    },
+    "bld_mortar_2": {
+      "row": 7,
+      "col": 8,
+      "rect": [
+        512,
+        448,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "building"
+    },
+    "bld_mortar_3": {
+      "row": 7,
+      "col": 9,
+      "rect": [
+        576,
+        448,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "building"
+    },
+    "bld_rubble": {
+      "row": 7,
+      "col": 10,
+      "rect": [
+        640,
+        448,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "building"
+    },
+    "bld_camp_out": {
+      "row": 7,
+      "col": 11,
+      "rect": [
+        704,
+        448,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "building"
+    }
+  },
+  "animations": {
+    "tile_water": [
+      "tile_water_0",
+      "tile_water_1",
+      "tile_water_2"
+    ],
+    "fx_explosion": [
+      "fx_explosion_0",
+      "fx_explosion_1",
+      "fx_explosion_2",
+      "fx_explosion_3"
+    ],
+    "fx_frost": [
+      "fx_frost_0",
+      "fx_frost_1",
+      "fx_frost_2",
+      "fx_frost_3"
+    ],
+    "slime_green": [
+      "slime_green_0",
+      "slime_green_1",
+      "slime_green_2",
+      "slime_green_3"
+    ],
+    "slime_purple": [
+      "slime_purple_0",
+      "slime_purple_1",
+      "slime_purple_2",
+      "slime_purple_3"
+    ],
+    "slime_brute": [
+      "slime_brute_0",
+      "slime_brute_1",
+      "slime_brute_2",
+      "slime_brute_3"
+    ],
+    "slime_king": [
+      "slime_king_0",
+      "slime_king_1",
+      "slime_king_2",
+      "slime_king_3"
+    ],
+    "player_sw_walk": [
+      "player_sw_walk0",
+      "player_sw_walk1",
+      "player_sw_walk2",
+      "player_sw_walk3"
+    ],
+    "player_sw_mine": [
+      "player_sw_mine0",
+      "player_sw_mine1"
+    ],
+    "player_se_walk": [
+      "player_se_walk0",
+      "player_se_walk1",
+      "player_se_walk2",
+      "player_se_walk3"
+    ],
+    "player_se_mine": [
+      "player_se_mine0",
+      "player_se_mine1"
+    ],
+    "player_nw_walk": [
+      "player_nw_walk0",
+      "player_nw_walk1",
+      "player_nw_walk2",
+      "player_nw_walk3"
+    ],
+    "player_nw_mine": [
+      "player_nw_mine0",
+      "player_nw_mine1"
+    ],
+    "player_ne_walk": [
+      "player_ne_walk0",
+      "player_ne_walk1",
+      "player_ne_walk2",
+      "player_ne_walk3"
+    ],
+    "player_ne_mine": [
+      "player_ne_mine0",
+      "player_ne_mine1"
+    ]
+  }
+}

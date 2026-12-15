@@ -1,0 +1,1270 @@
+"""Game loop logic, camera, world rendering and input handling for ISOMETRIFY."""
+
+from __future__ import annotations
+
+import math
+import os
+import random
+from collections import deque
+
+import pygame
+
+import settings as S
+from settings import (
+    WIDTH, HEIGHT, WORLD_SIZE, HALF_W, HALF_H, SLOTS, BUILD_DEFS, ENEMY_DEFS, SLIME_COLORS,
+    START_CRYSTALS, CORE_HP, FIRST_BUILD_TIME, BUILD_TIME, REPAIR_COST, REPAIR_AMOUNT,
+    EARLY_CALL_BONUS, WAVES_TO_WIN, MINE_RANGE, MINE_HIT_TIME, CRYSTAL_PER_HIT,
+    WATER_ANIM_CYCLE, WATER_ANIM_STEPS,
+    wave_recipe, wave_flavour, wave_bonus,
+    UI_BG, UI_TEXT, UI_MUTED, UI_AMBER, UI_CYAN, UI_GREEN, UI_RED, UI_GOLD,
+)
+from spritesheet import get_sheet, make_flash
+from world import World, INF
+from entities import Player, Enemy, Tower, Arrow, MortarShell, Effect, Particle, FloatText
+from hud import HUD
+from audio import Audio
+from ui import draw_text, draw_diamond_tile
+
+OCEAN_DEEP = (21, 46, 90)
+
+
+def _blend_surface_bytes(ba, bb, size, t):
+    """Alpha-correct linear crossfade of two RGBA byte buffers -> Surface."""
+    if t <= 0.0:
+        return None
+    inv = 1.0 - t
+    out = bytearray(len(ba))
+    for i in range(0, len(ba), 4):
+        out[i] = int(ba[i] * inv + bb[i] * t + 0.5)
+        out[i + 1] = int(ba[i + 1] * inv + bb[i + 1] * t + 0.5)
+        out[i + 2] = int(ba[i + 2] * inv + bb[i + 2] * t + 0.5)
+        out[i + 3] = int(ba[i + 3] * inv + bb[i + 3] * t + 0.5)
+    surf = pygame.image.frombytes(bytes(out), size, "RGBA")
+    return surf
+
+
+KEY_A_LEFT = (pygame.K_a, pygame.K_LEFT)
+KEY_D_RIGHT = (pygame.K_d, pygame.K_RIGHT)
+KEY_W_UP = (pygame.K_w, pygame.K_UP)
+KEY_S_DOWN = (pygame.K_s, pygame.K_DOWN)
+
+
+class Game:
+    def __init__(self, screen, seed=None, asset_dir=None, use_png=False, sheet_path=None):
+        self.screen = screen
+        self.seed = seed
+        if not pygame.font.get_init():
+            pygame.font.init()
+        self.sheet = get_sheet(asset_dir, use_png=use_png, sheet_path=sheet_path)
+        self.flash = make_flash(self.sheet)
+        self.arrow_cache = {}
+        self.mortar_shadow = pygame.Surface((24, 12), pygame.SRCALPHA)
+        pygame.draw.ellipse(self.mortar_shadow, (8, 14, 22, 96), (2, 2, 20, 8))
+        # calm water: all sea tiles share one slow, smooth crossfade through the 3 water
+        # frames (with static left/right mirrors for variety) instead of flickering phases
+        self._build_water_frames()
+        self.range_cache = {}
+        self.keys = set()
+        self.mouse = (WIDTH // 2, HEIGHT // 2)
+        self.mouse_held = False
+        self.space_held = False
+        self.anim_time = 0.0
+        self.cam_x = self.cam_y = 0.0
+        self.shake_x = self.shake_y = 0.0
+        self.shake_t = 0.0
+        self.shake_dur = 1.0
+        self.shake_amp = 0.0
+        self.state = "title"
+        self.running = True
+        self.endless = False
+        self.hud = HUD(self)
+        self.hud.reset()
+        self.audio = Audio()
+        self.step_t = 0.0
+        self.tower_stamp = 0
+        self._load_cursors()
+        self.rng = random.Random(seed)
+        self.new_game(seed=seed, keep_state=True)
+        self.state = "title"
+        self.snap_camera()
+
+    # ================================================================ water
+    def _build_water_frames(self):
+        """Pre-blend the 3 water frames into a gentle cyclic crossfade sequence."""
+        src = [self.sheet["tile_water_%d" % i] for i in range(3)]
+        size = src[0].get_size()
+        data = [pygame.image.tobytes(f, "RGBA") for f in src]
+        steps = max(1, int(WATER_ANIM_STEPS))
+        base_cycle = []
+        for i in range(3):
+            a, b = src[i], src[(i + 1) % 3]
+            for sindex in range(steps):
+                t = sindex / float(steps)
+                if sindex == 0:
+                    base_cycle.append(a)
+                else:
+                    base_cycle.append(_blend_surface_bytes(data[i], data[(i + 1) % 3], size, t))
+        self.water_cycle = [(surf, pygame.transform.flip(surf, True, False)) for surf in base_cycle]
+        self.water_frame_count = len(base_cycle)
+
+    def _water_frame_index(self):
+        if WATER_ANIM_CYCLE <= 0.0 or self.water_frame_count <= 0:
+            return 0
+        phase = (self.anim_time / float(WATER_ANIM_CYCLE)) % 1.0
+        return int(phase * self.water_frame_count) % self.water_frame_count
+
+    # ================================================================ cursor
+    def _load_cursors(self):
+        """Kenney Cursor Pack arrow + hand cursor (silently skipped if unavailable)."""
+        self.cursors = {}
+        self._cursor_name = None
+        base = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "kenney", "cursor")
+        try:
+            arrow = pygame.image.load(os.path.join(base, "pointer_a.png")).convert_alpha()
+            hand = pygame.image.load(os.path.join(base, "hand_point.png")).convert_alpha()
+            self.cursors = {
+                "arrow": pygame.cursors.Cursor((11, 8), arrow),
+                "hand": pygame.cursors.Cursor((7, 5), hand),
+            }
+        except Exception:
+            self.cursors = {}
+
+    def _update_cursor(self):
+        if not self.cursors:
+            return
+        want = "arrow"
+        if self.state in ("title", "victory", "gameover", "paused"):
+            want = "hand"
+        elif self.state == "playing":
+            hud = self.hud
+            if hud.hit_slot(self.mouse) is not None:
+                want = "hand"
+            elif (self.selected_tower is not None and
+                  (hud.btn_upgrade.collidepoint(self.mouse) or hud.btn_sell.collidepoint(self.mouse))):
+                want = "hand"
+            elif self.phase == "build" and hud.wave_panel.collidepoint(self.mouse):
+                want = "hand"
+        if want != self._cursor_name:
+            try:
+                pygame.mouse.set_cursor(self.cursors[want])
+                self._cursor_name = want
+            except Exception:
+                pass
+
+    # =============================================================== new game
+    def new_game(self, seed=None, keep_state=False):
+        world_seed = seed if seed is not None else self.rng.randrange(1 << 30)
+        self.world = World(WORLD_SIZE, random.Random(world_seed))
+        self.rng = random.Random(world_seed + 7919)
+        self.world_seed = world_seed
+
+        # find a clear starting spot close to the core
+        cx, cy = self.world.core
+        best = None
+        for dy in range(-3, 4):
+            for dx in range(-3, 4):
+                tx, ty = cx + dx, cy + dy
+                if self.world.walkable(tx, ty):
+                    score = abs(dx - 1) + abs(dy - 2)
+                    if best is None or score < best[0]:
+                        best = (score, tx, ty)
+        self.player = Player(best[1] + 0.5, best[2] + 0.5)
+
+        self.enemies = []
+        self.towers = []
+        self.arrows = []
+        self.shells = []
+        self.effects = []
+        self.particles = []
+        self.floats = []
+
+        self.crystals = START_CRYSTALS
+        self.crystals_mined = 0
+        self.kills = 0
+        self.towers_built = 0
+        self.waves_cleared = 0
+        self.play_time = 0.0
+        self.core_hp = CORE_HP
+        self.core_max = CORE_HP
+        self.core_flash = 0.0
+
+        self.wave = 0
+        self.phase = "build"
+        self.phase_t = FIRST_BUILD_TIME
+        self.wave_t = 0.0
+        self.pending = []
+        self.wave_total = 0
+        self.wave_hp_mult = 1.0
+        self.spawn_idx = 0
+
+        self.slot = 0
+        self.selected_tower = None
+        self.hover_tile = None
+        self.mine_target = None
+        self.mine_cycle = 0.0
+        self.step_t = 0.0
+        self.tower_stamp += 1
+        self.endless = False
+
+        self.shake_t = 0.0
+        self.shake_x = self.shake_y = 0.0
+        self.hud.reset()
+        if not keep_state:
+            self.state = "playing"
+            self.keys.clear()
+            self.mouse_held = False
+            self.space_held = False
+        self.snap_camera()
+
+    def start_run(self):
+        self.audio.play("ui_click")
+        self.state = "playing"
+        self.phase = "build"
+        self.phase_t = FIRST_BUILD_TIME
+        self.hud.show_banner("DEFEND THE CAMP",
+                             "Mine crystals  ·  build towers  ·  survive %d waves" % WAVES_TO_WIN,
+                             color=UI_AMBER, life=2.8)
+        self.hud.add_notice("Mine crystal nodes with SPACE / LMB", color=UI_CYAN,
+                            icon="icon_crystal", life=4.5)
+
+    def continue_endless(self):
+        self.audio.play("ui_switch")
+        self.endless = True
+        self.state = "playing"
+        self.phase = "build"
+        self.phase_t = BUILD_TIME
+        self.hud.add_notice("Endless waves unlocked!", color=UI_GOLD, icon="icon_skull", life=3.6)
+
+    # ================================================================= input
+    def handle_event(self, ev):
+        if ev.type == pygame.KEYDOWN:
+            self.keys.add(ev.key)
+            if ev.key == pygame.K_SPACE:
+                self.space_held = True
+            self._key_down(ev.key)
+        elif ev.type == pygame.KEYUP:
+            self.keys.discard(ev.key)
+            if ev.key == pygame.K_SPACE:
+                self.space_held = False
+        elif ev.type == pygame.MOUSEMOTION:
+            self.mouse = ev.pos
+        elif ev.type == pygame.MOUSEBUTTONDOWN:
+            self.mouse = ev.pos
+            if ev.button == 1:
+                self.mouse_held = True
+                self._click(ev.pos)
+            elif ev.button == 3:
+                self._right_click()
+        elif ev.type == pygame.MOUSEBUTTONUP:
+            if ev.button == 1:
+                self.mouse_held = False
+
+    def _key_down(self, k):
+        st = self.state
+        if k == pygame.K_m:
+            muted = self.audio.toggle_mute()
+            if st != "title":
+                self.hud.add_notice("Audio muted  (M)" if muted else "Audio on  (M)",
+                                    color=UI_MUTED if muted else UI_CYAN, life=2.0)
+            return
+        if st == "title":
+            if k in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                self.start_run()
+            elif k == pygame.K_ESCAPE:
+                self.running = False
+            return
+        if st == "paused":
+            if k in (pygame.K_p, pygame.K_ESCAPE):
+                self.audio.play("ui_switch")
+                self.state = "playing"
+            elif k == pygame.K_r:
+                self.audio.play("ui_switch")
+                self.new_game()
+            return
+        if st == "victory":
+            if k in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                self.continue_endless()
+            elif k == pygame.K_r:
+                self.audio.play("ui_switch")
+                self.new_game()
+            elif k == pygame.K_ESCAPE:
+                self.audio.play("ui_switch")
+                self.new_game(keep_state=True)
+                self.state = "title"
+            return
+        if st == "gameover":
+            if k in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_r):
+                self.audio.play("ui_click")
+                self.new_game()
+            elif k == pygame.K_ESCAPE:
+                self.audio.play("ui_switch")
+                self.new_game(keep_state=True)
+                self.state = "title"
+            return
+        # ---- playing
+        if k == pygame.K_ESCAPE:
+            if self.selected_tower is not None or self.slot != 0:
+                self.audio.play("ui_switch")
+                self.selected_tower = None
+                self.select_slot(0)
+            else:
+                self.audio.play("ui_switch")
+                self.state = "paused"
+            return
+        if k == pygame.K_p:
+            self.audio.play("ui_switch")
+            self.state = "paused"
+            return
+        if pygame.K_1 <= k <= pygame.K_5:
+            self.audio.play("ui_click")
+            self.select_slot(k - pygame.K_1)
+            return
+        if k == pygame.K_u:
+            self.try_upgrade()
+            return
+        if k == pygame.K_x:
+            self.sell_selected()
+            return
+        if k in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            if self.phase == "build":
+                self.call_wave_early()
+
+    def _right_click(self):
+        if self.state == "playing":
+            if self.selected_tower is not None or self.slot != 0:
+                self.audio.play("ui_switch")
+            self.selected_tower = None
+            self.select_slot(0)
+
+    def _click(self, pos):
+        st = self.state
+        if st == "title":
+            self.start_run()
+            return
+        if st == "paused":
+            self.audio.play("ui_switch")
+            self.state = "playing"
+            return
+        if st == "victory":
+            self.continue_endless()
+            return
+        if st == "gameover":
+            self.audio.play("ui_click")
+            self.new_game()
+            return
+        if st != "playing":
+            return
+        idx = self.hud.hit_slot(pos)
+        if idx is not None:
+            self.audio.play("ui_click")
+            self.select_slot(idx)
+            return
+        if self.hud.wave_panel.collidepoint(pos):
+            if self.phase == "build":
+                self.call_wave_early()
+            return
+        if self.selected_tower is not None:
+            if self.hud.btn_upgrade.collidepoint(pos):
+                self.try_upgrade()
+                return
+            if self.hud.btn_sell.collidepoint(pos):
+                self.sell_selected()
+                return
+        if self.hud.mouse_over_ui(pos):
+            return
+        ht = self.tile_under_mouse(pos)
+        if self.slot == 0:
+            if ht is None:
+                self.selected_tower = None
+            else:
+                tower = self.tower_at(*ht)
+                if tower is not None and tower is not self.selected_tower:
+                    self.audio.play("ui_click", volume=0.8)
+                self.selected_tower = tower
+            return
+        sd = SLOTS[self.slot]
+        if sd["kind"] == "build":
+            if ht is not None:
+                self.try_build(sd["id"], ht[0], ht[1])
+        elif sd["kind"] == "repair":
+            self.try_repair()
+
+    def select_slot(self, i):
+        self.slot = i
+        self.selected_tower = None
+        self.mine_cycle = 0.0
+        self.player.mining = False
+        self.player.mine_frame = 0
+
+    # ================================================================ helpers
+    def to_iso(self, gx, gy):
+        return ((gx - gy) * HALF_W, (gx + gy) * HALF_H)
+
+    def to_screen(self, gx, gy):
+        ix, iy = self.to_iso(gx, gy)
+        return (ix + self.cam_x + self.shake_x, iy + self.cam_y + self.shake_y)
+
+    def tile_under_mouse(self, pos=None):
+        mx, my = pos if pos is not None else self.mouse
+        ix = mx - (self.cam_x + self.shake_x)
+        iy = my - (self.cam_y + self.shake_y)
+        gx = (ix / HALF_W + iy / HALF_H) / 2.0
+        gy = (iy / HALF_H - ix / HALF_W) / 2.0
+        tx, ty = int(math.floor(gx)), int(math.floor(gy))
+        if self.world.in_bounds(tx, ty):
+            return (tx, ty)
+        return None
+
+    def tower_at(self, tx, ty):
+        for t in self.towers:
+            if t.x == tx and t.y == ty:
+                return t
+        return None
+
+    def deny(self, msg, flash=False):
+        self.audio.play("error")
+        self.hud.add_notice(msg, color=UI_RED, life=2.3)
+        if flash:
+            self.hud.flash_insufficient()
+
+    # ================================================================ actions
+    def try_build(self, kind, tx, ty):
+        defn = BUILD_DEFS[kind]
+        name = defn["name"]
+        ok, afford = self._build_check(tx, ty, cost=defn["costs"][0])
+        if not ok:
+            if not self.world.buildable(tx, ty):
+                self.deny("Can't build there")
+            elif math.hypot(self.player.x - (tx + 0.5), self.player.y - (ty + 0.5)) < 0.85:
+                self.deny("You're standing there!")
+            else:
+                self.deny("A slime is in the way!")
+            return
+        if not afford:
+            self.deny("Not enough crystals", flash=True)
+            return
+        cost = defn["costs"][0]
+        self.crystals -= cost
+        tower = Tower(kind, tx, ty)
+        self.towers.append(tower)
+        self.towers_built += 1
+        self.tower_stamp += 1
+        self.world.set_solid(tx, ty, True)
+        cx, cy = tx + 0.5, ty + 0.5
+        self.burst(cx, cy, (150, 220, 255), 10, speed=55, size=2.6)
+        self.burst(cx, cy, (255, 206, 120), 6, speed=40, size=2.2)
+        self.audio.play("build")
+        self.hud.add_notice("%s built  -%d" % (name, cost), color=UI_CYAN, icon="icon_crystal")
+
+    def _build_check(self, tx, ty, cost=None):
+        if not self.world.buildable(tx, ty):
+            return False, False
+        cx, cy = tx + 0.5, ty + 0.5
+        if math.hypot(self.player.x - cx, self.player.y - cy) < 0.85:
+            return False, False
+        for e in self.enemies:
+            if e.alive and math.hypot(e.x - cx, e.y - cy) < 0.65:
+                return False, False
+        if cost is None:
+            cost = SLOTS[self.slot]["cost"]
+        return True, self.crystals >= cost
+
+    def try_upgrade(self):
+        t = self.selected_tower
+        if t is None or not t.alive:
+            return
+        cost = t.upgrade_cost
+        if cost is None:
+            self.deny("Already at max level")
+            return
+        if self.crystals < cost:
+            self.deny("Not enough crystals", flash=True)
+            return
+        self.crystals -= cost
+        t.upgrade()
+        cx, cy = t.x + 0.5, t.y + 0.5
+        self.burst(cx, cy, (255, 214, 110), 14, speed=70, size=2.8)
+        self.add_float(cx, cy, "LV %d" % t.level, UI_AMBER, size=22, bold=True, y_off=-52)
+        self.audio.play("confirm")
+        self.hud.add_notice("%s upgraded to Lv %d  -%d" % (t.defn["name"], t.level, cost),
+                            color=UI_GREEN, icon="icon_upgrade")
+
+    def sell_selected(self):
+        t = self.selected_tower
+        if t is None or not t.alive:
+            return
+        value = t.sell_value
+        name = t.defn["name"]
+        self.crystals += value
+        self.hud.pulse_crystals()
+        self.add_float(t.x + 0.5, t.y + 0.5, "+%d" % value, UI_CYAN, size=20, bold=True, y_off=-40)
+        self.remove_tower(t, destroyed=False)
+        self.selected_tower = None
+        self.audio.play("sell")
+        self.hud.add_notice("%s sold  +%d" % (name, value), color=UI_AMBER, icon="icon_coin")
+
+    def try_repair(self):
+        if self.core_hp >= self.core_max:
+            self.deny("Camp core is already full")
+            return
+        if self.crystals < REPAIR_COST:
+            self.deny("Not enough crystals", flash=True)
+            return
+        self.crystals -= REPAIR_COST
+        heal = min(REPAIR_AMOUNT, self.core_max - self.core_hp)
+        self.core_hp += heal
+        cx, cy = self.world.core[0] + 0.5, self.world.core[1] + 0.5
+        self.add_float(cx, cy, "+%d" % heal, UI_GREEN, size=22, bold=True, y_off=-62)
+        self.burst(cx, cy, (140, 230, 150), 12, speed=55, size=2.8, y_off=-24)
+        self.audio.play("repair")
+        self.hud.add_notice("Camp repaired  +%d HP  -%d" % (heal, REPAIR_COST),
+                            color=UI_GREEN, icon="icon_repair")
+
+    def call_wave_early(self):
+        if self.state != "playing" or self.phase != "build":
+            return
+        bonus = EARLY_CALL_BONUS
+        self.crystals += bonus
+        self.hud.pulse_crystals()
+        self.hud.add_notice("Early call  +%d crystals" % bonus, color=UI_AMBER,
+                            icon="icon_crystal", life=2.6)
+        self.start_wave(self.wave + 1)
+
+    # ================================================================= mining
+    def find_mine_target(self):
+        px, py = self.player.x, self.player.y
+        mouse_node = self.world.node_at.get(self.hover_tile) if self.hover_tile else None
+        best = None
+        best_d = 1e9
+        for node in self.world.nodes:
+            if node["charges"] <= 0:
+                continue
+            nx, ny = node["x"] + 0.5, node["y"] + 0.5
+            d = math.hypot(nx - px, ny - py)
+            if d > MINE_RANGE:
+                continue
+            if node is mouse_node:
+                return node
+            if d < best_d:
+                best_d = d
+                best = node
+        return best
+
+    def update_mining(self, dt):
+        self.mine_target = None
+        if self.slot == 0:
+            self.mine_target = self.find_mine_target()
+        want = (
+            self.mine_target is not None
+            and not self.player.moving
+            and self.slot == 0
+            and (self.space_held or (self.mouse_held and not self.hud.mouse_over_ui(self.mouse)))
+        )
+        if want:
+            self.mine_cycle += dt
+            frac = min(1.0, self.mine_cycle / MINE_HIT_TIME)
+            self.player.mining = True
+            self.player.mine_frame = 1 if frac > 0.68 else 0
+            if self.mine_cycle >= MINE_HIT_TIME:
+                self.mine_cycle = 0.0
+                self.hit_node(self.mine_target)
+        else:
+            self.player.mining = False
+            self.player.mine_frame = 0
+            self.mine_cycle = 0.0
+
+    def hit_node(self, node):
+        node["charges"] -= 1
+        self.audio.play("mine")
+        self.crystals += CRYSTAL_PER_HIT
+        self.crystals_mined += CRYSTAL_PER_HIT
+        self.hud.pulse_crystals()
+        nx, ny = node["x"] + 0.5, node["y"] + 0.5
+        self.add_float(nx, ny, "+%d" % CRYSTAL_PER_HIT, UI_CYAN, size=20, bold=True, y_off=-56)
+        self.burst(nx, ny, (120, 236, 252), 7, speed=52, size=2.6, y_off=-24)
+        if node["charges"] <= 0:
+            node["charges"] = 0
+            self.world.node_at.pop((node["x"], node["y"]), None)
+            if node in self.world.nodes:
+                self.world.nodes.remove(node)
+            if node in self.world.props:
+                self.world.props.remove(node)
+            self.world.set_solid(node["x"], node["y"], False)
+            self.burst(nx, ny, (160, 244, 255), 16, speed=78, size=3.0, y_off=-22)
+            self.audio.play("deplete")
+            self.hud.add_notice("Crystal node depleted", color=UI_CYAN, icon="icon_crystal")
+        else:
+            node["sprite"] = "prop_crystal_%d" % node["charges"]
+
+    # ================================================================== waves
+    def start_wave(self, wave):
+        self.wave = wave
+        self.phase = "combat"
+        self.wave_t = 0.0
+        counts, hp_mult = wave_recipe(wave)
+        self.wave_hp_mult = hp_mult
+        order = []
+        for k in ("green", "purple", "brute", "king"):
+            order += [k] * counts.get(k, 0)
+        interval = max(0.30, 0.60 - wave * 0.018)
+        t = 0.25
+        self.pending = []
+        for k in order:
+            self.pending.append((t, k))
+            t += interval * (2.2 if k == "king" else (1.5 if k == "brute" else 1.0))
+        self.pending.sort(key=lambda p: p[0])
+        self.wave_total = len(order)
+        colour = (220, 140, 255) if "king" in counts else (UI_RED if wave >= 5 else UI_AMBER)
+        self.audio.play("wave_start")
+        self.hud.show_banner("WAVE %d" % wave, wave_flavour(wave), color=colour, life=2.5)
+        self.hud.add_notice(wave_flavour(wave), color=colour, life=3.0)
+
+    def spawn_enemy(self, kind):
+        portals = self.world.portals
+        if not portals:
+            return
+        portal = portals[self.spawn_idx % len(portals)]
+        self.spawn_idx += 1
+        ox = portal[0] + 0.5 + self.rng.uniform(-0.2, 0.2)
+        oy = portal[1] + 0.5 + self.rng.uniform(-0.2, 0.2)
+        if self.world.solid[int(oy)][int(ox)]:
+            ox, oy = portal[0] + 0.5, portal[1] + 0.5
+        e = Enemy(kind, ox, oy, self.wave_hp_mult, phase=self.rng.uniform(0.0, 4.0),
+                  jitter=(self.rng.uniform(-0.15, 0.15), self.rng.uniform(-0.15, 0.15)))
+        self.enemies.append(e)
+        self.burst(portal[0] + 0.5, portal[1] + 0.5, (196, 120, 244), 9,
+                   speed=48, size=2.6, life=0.5, y_off=-8)
+        if e.boss:
+            self.audio.play("boss_roar")
+            self.hud.show_banner("SLIME KING", "Defend the camp core!", color=(220, 140, 255), life=2.6)
+            self.shake(7.0, 0.45)
+        else:
+            self.audio.play("spawn", volume=0.65)
+
+    def wave_cleared(self):
+        bonus = wave_bonus(self.wave)
+        self.crystals += bonus
+        self.waves_cleared += 1
+        self.hud.pulse_crystals()
+        self.hud.add_notice("Wave %d cleared  +%d crystals" % (self.wave, bonus),
+                            color=UI_GREEN, icon="icon_crystal", life=3.6)
+        if self.wave >= WAVES_TO_WIN and not self.endless:
+            self.audio.play("victory")
+            self.state = "victory"
+            self.selected_tower = None
+            self.player.mining = False
+            return
+        self.audio.play("wave_clear")
+        self.phase = "build"
+        self.phase_t = BUILD_TIME
+
+    # ============================================================== tower fire
+    def path_to_tower(self, px, py, tower):
+        """BFS waypoints from a slime's tile to a tower (slimes can step onto the tower tile)."""
+        w = self.world
+        n = w.size
+        start = (int(px), int(py))
+        goal = (tower.x, tower.y)
+        if start == goal:
+            return []
+        prev = {start: None}
+        dq = deque([start])
+        while dq:
+            cur = dq.popleft()
+            if cur == goal:
+                break
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                nx, ny = cur[0] + dx, cur[1] + dy
+                if not (0 <= nx < n and 0 <= ny < n) or (nx, ny) in prev:
+                    continue
+                if (nx, ny) != goal and not w.walkable(nx, ny):
+                    continue
+                prev[(nx, ny)] = cur
+                dq.append((nx, ny))
+        if goal not in prev:
+            return None
+        path = []
+        cur = goal
+        while cur != start:
+            path.append(cur)
+            cur = prev[cur]
+        path.reverse()
+        return path
+
+    def nearest_tower(self, x, y):
+        best = None
+        best_d = 1e9
+        for t in self.towers:
+            if not t.alive:
+                continue
+            d = math.hypot(t.x + 0.5 - x, t.y + 0.5 - y)
+            if d < best_d:
+                best_d = d
+                best = t
+        return best
+
+    def pick_enemy(self, x, y, rng):
+        best = None
+        best_d = 1e9
+        for e in self.enemies:
+            if not e.alive:
+                continue
+            d = math.hypot(e.x - x, e.y - y)
+            if d <= rng and d < best_d:
+                best_d = d
+                best = e
+        return best
+
+    def pick_mortar_target(self, x, y, rng):
+        core = (self.world.core[0] + 0.5, self.world.core[1] + 0.5)
+        best = None
+        best_d = 1e9
+        for e in self.enemies:
+            if not e.alive:
+                continue
+            if math.hypot(e.x - x, e.y - y) > rng:
+                continue
+            dc = math.hypot(e.x - core[0], e.y - core[1])
+            if dc < best_d:
+                best_d = dc
+                best = e
+        return best
+
+    def enemies_in_range(self, x, y, rng):
+        out = []
+        for e in self.enemies:
+            if e.alive and math.hypot(e.x - x, e.y - y) <= rng:
+                out.append(e)
+        return out
+
+    def spawn_arrow(self, tower, target):
+        cx, cy = tower.x + 0.5, tower.y + 0.5
+        self.audio.play("arrow")
+        self.arrows.append(Arrow(cx, cy, target, tower.stat("damage")))
+        self.burst(cx, cy, (255, 236, 180), 3, speed=26, size=1.8, life=0.22, y_off=-32)
+
+    def cast_frost(self, tower, hits):
+        cx, cy = tower.x + 0.5, tower.y + 0.5
+        self.audio.play("frost")
+        self.effects.append(Effect(cx, cy, "fx_frost", fps=14.0, ground=True))
+        dmg = tower.stat("damage")
+        slow_t = tower.stat("slow_time")
+        for e in hits:
+            if e.alive:
+                e.slow_t = max(e.slow_t, slow_t)
+                e.hit(dmg, self)
+                self.burst(e.x, e.y, (170, 240, 255), 3, speed=30, size=1.8, life=0.3, y_off=-16)
+
+    def spawn_mortar(self, tower, target):
+        cx, cy = tower.x + 0.5, tower.y + 0.5
+        self.audio.play("mortar_fire")
+        self.shells.append(MortarShell(cx, cy, target.x, target.y,
+                                       tower.stat("damage"), tower.stat("splash")))
+        self.burst(cx, cy, (255, 186, 96), 5, speed=35, size=2.2, life=0.35, y_off=-38)
+
+    def explode(self, tx, ty, damage, splash):
+        self.audio.play("explosion")
+        self.effects.append(Effect(tx, ty, "fx_explosion", fps=18.0, ground=False, z=14))
+        self.shake(5.0, 0.22)
+        self.burst(tx, ty, (255, 170, 76), 16, speed=90, size=3.2, life=0.55, y_off=-14)
+        self.burst(tx, ty, (255, 238, 186), 8, speed=55, size=2.2, life=0.45, y_off=-14)
+        for e in list(self.enemies):
+            if e.alive and math.hypot(e.x - tx, e.y - ty) <= splash:
+                e.hit(damage, self, show_number=True)
+
+    # ================================================================= damage
+    def damage_core(self, amount, enemy):
+        if self.state != "playing":
+            return
+        self.core_hp = max(0, self.core_hp - amount)
+        self.core_flash = 0.18
+        self.audio.play("core_hit")
+        cx, cy = self.world.core[0] + 0.5, self.world.core[1] + 0.5
+        self.add_float(cx, cy, "-%d" % amount, UI_RED, size=20, bold=True, y_off=-62)
+        self.burst(cx, cy, (255, 130, 90), 5, speed=45, size=2.4, life=0.4, y_off=-26)
+        self.shake(3.0, 0.16)
+        if self.core_hp <= 0:
+            self.audio.play("gameover")
+            self.state = "gameover"
+            self.selected_tower = None
+            self.player.mining = False
+            self.shake(11.0, 0.7)
+            self.burst(cx, cy, (255, 140, 80), 30, speed=120, size=3.4, life=0.8, y_off=-24)
+
+    def damage_tower(self, tower, amount, enemy):
+        if not tower.alive:
+            return
+        tower.hp -= amount
+        tower.flash_t = 0.14
+        self.audio.play("tower_hit")
+        self.burst(tower.x + 0.5, tower.y + 0.5, (255, 180, 140), 3, speed=40,
+                   size=2.0, life=0.3, y_off=-26)
+        if tower.hp <= 0:
+            self.remove_tower(tower, destroyed=True)
+
+    def remove_tower(self, tower, destroyed):
+        tower.alive = False
+        self.tower_stamp += 1
+        if tower in self.towers:
+            self.towers.remove(tower)
+        if self.selected_tower is tower:
+            self.selected_tower = None
+        self.world.set_solid(tower.x, tower.y, False)
+        if destroyed:
+            self.audio.play("tower_down")
+            self.world.props.append({"kind": "prop", "x": tower.x, "y": tower.y, "sprite": "bld_rubble"})
+            cx, cy = tower.x + 0.5, tower.y + 0.5
+            self.burst(cx, cy, (160, 160, 172), 16, speed=80, size=3.0)
+            self.burst(cx, cy, (255, 160, 90), 8, speed=60, size=2.4)
+            self.hud.add_notice("%s destroyed!" % tower.defn["name"], color=UI_RED)
+
+    def on_enemy_killed(self, enemy):
+        self.kills += 1
+        self.audio.play("squish")
+        self.crystals += enemy.reward
+        self.hud.pulse_crystals()
+        self.add_float(enemy.x, enemy.y, "+%d" % enemy.reward, UI_CYAN, size=18, bold=True, y_off=-32)
+        base, dark, light = SLIME_COLORS[enemy.kind]
+        n = 26 if enemy.boss else 12
+        self.burst(enemy.x, enemy.y, base, n, speed=95 if enemy.boss else 70,
+                   size=3.4 if enemy.boss else 2.8, life=0.6, y_off=-18)
+        self.burst(enemy.x, enemy.y, light, max(3, n // 2), speed=60, size=2.2, life=0.45, y_off=-18)
+        if enemy.boss:
+            self.audio.play("boss_slain")
+            self.hud.show_banner("SLIME KING SLAIN", "+%d crystals" % enemy.reward,
+                                 color=UI_GOLD, life=2.4)
+            self.shake(9.0, 0.5)
+
+    # ============================================================= fx helpers
+    def add_float(self, wx, wy, text, color=UI_TEXT, size=18, bold=False, life=0.95,
+                  rise=26.0, y_off=-34.0):
+        ix, iy = self.to_iso(wx, wy)
+        self.floats.append(FloatText(ix, iy + y_off, text, color, life, size, bold, rise))
+
+    def burst(self, wx, wy, color, count, speed=60.0, size=2.8, life=0.55, y_off=-16.0, g=150.0):
+        ix, iy = self.to_iso(wx, wy)
+        iy += y_off
+        r = self.rng
+        for _ in range(count):
+            ang = r.uniform(0.0, math.tau)
+            sp = r.uniform(0.35, 1.0) * speed
+            vx = math.cos(ang) * sp
+            vy = math.sin(ang) * sp * 0.62 - speed * 0.5
+            shade = r.uniform(0.82, 1.12)
+            col = tuple(max(0, min(255, int(c * shade))) for c in color[:3])
+            self.particles.append(Particle(
+                ix + r.uniform(-3, 3), iy + r.uniform(-3, 3), vx, vy,
+                life * r.uniform(0.7, 1.2), col, size * r.uniform(0.7, 1.25), g,
+            ))
+
+    def shake(self, amp, dur):
+        if dur < self.shake_t and amp <= self.shake_amp:
+            return
+        self.shake_amp = amp
+        self.shake_dur = max(dur, 1e-3)
+        self.shake_t = dur
+
+    def update_shake(self, dt):
+        if self.shake_t > 0:
+            self.shake_t -= dt
+            if self.shake_t <= 0:
+                self.shake_t = 0.0
+                self.shake_x = self.shake_y = 0.0
+            else:
+                amp = self.shake_amp * (self.shake_t / self.shake_dur)
+                self.shake_x = self.rng.uniform(-amp, amp)
+                self.shake_y = self.rng.uniform(-amp, amp)
+        else:
+            self.shake_x = self.shake_y = 0.0
+
+    # ================================================================ camera
+    def cam_target(self):
+        ix, iy = self.to_iso(self.player.x, self.player.y)
+        tx = WIDTH / 2.0 - ix
+        ty = HEIGHT / 2.0 - 46.0 - iy
+        n = self.world.size
+        max_ix = n * HALF_W
+        max_iy = n * HALF_H * 2
+        tx = max(WIDTH - max_ix, min(tx, max_ix))
+        ty = max(HEIGHT - max_iy - 60.0, min(ty, 28.0))
+        return tx, ty
+
+    def _title_cam(self):
+        cx, cy = self.world.core
+        ix, iy = self.to_iso(cx + 0.5, cy + 0.5)
+        return WIDTH / 2.0 - ix, HEIGHT / 2.0 - iy
+
+    def snap_camera(self):
+        if self.state == "title":
+            self.cam_x, self.cam_y = self._title_cam()
+        else:
+            self.cam_x, self.cam_y = self.cam_target()
+
+    def update_camera(self, dt):
+        if self.state == "title":
+            bx, by = self._title_cam()
+            tx = bx + math.sin(self.anim_time * 0.33) * 30.0
+            ty = by + math.cos(self.anim_time * 0.25) * 10.0
+            k = 1.0 - math.exp(-2.0 * dt)
+        else:
+            tx, ty = self.cam_target()
+            k = 1.0 - math.exp(-6.5 * dt)
+        self.cam_x += (tx - self.cam_x) * k
+        self.cam_y += (ty - self.cam_y) * k
+
+    # ================================================================== music
+    def _sync_music(self):
+        st = self.state
+        if st == "paused":
+            self.audio.set_music_volume(0.24)
+            return
+        if st == "title":
+            want = "title"
+        elif st == "playing":
+            want = "boss" if any(e.boss and e.alive for e in self.enemies) else "gameplay"
+        else:  # victory / gameover: let the jingle breathe
+            if self.audio.current_track is not None:
+                self.audio.stop_music(450)
+            return
+        if want != self.audio.current_track:
+            self.audio.play_music(want)
+        else:
+            self.audio.set_music_volume(self.audio.MUSIC_GAIN)
+
+    # ================================================================= update
+    def update(self, dt):
+        self.anim_time += dt
+        self.hud.update(dt)
+        if self.state == "playing":
+            self.update_playing(dt)
+        elif self.state != "paused":
+            self.update_ambient(dt)
+        if self.state != "paused":
+            self.update_camera(dt)
+        self._update_cursor()
+        self._sync_music()
+
+    def update_ambient(self, dt):
+        for fx in self.effects:
+            if fx.alive:
+                fx.update(dt)
+        self.effects = [fx for fx in self.effects if fx.alive]
+        self.particles = [p for p in self.particles if p.update(dt)]
+        self.floats = [f for f in self.floats if f.update(dt)]
+        if self.core_flash > 0:
+            self.core_flash = max(0.0, self.core_flash - dt)
+        self.update_shake(dt)
+
+    def update_playing(self, dt):
+        self.play_time += dt
+        self.hover_tile = self.tile_under_mouse()
+
+        # 1) movement
+        mx = my = 0.0
+        keys = self.keys
+        if any(k in keys for k in KEY_A_LEFT):
+            mx -= 1.0
+            my += 1.0
+        if any(k in keys for k in KEY_D_RIGHT):
+            mx += 1.0
+            my -= 1.0
+        if any(k in keys for k in KEY_W_UP):
+            mx -= 1.0
+            my -= 1.0
+        if any(k in keys for k in KEY_S_DOWN):
+            mx += 1.0
+            my += 1.0
+        self.player.update(self, mx, my, dt)
+        if self.player.moving:
+            self.step_t += dt
+            if self.step_t >= 0.235:
+                self.step_t -= 0.235
+                self.audio.play("step")
+        else:
+            self.step_t = 0.0
+
+        # 2) mining
+        self.update_mining(dt)
+
+        # 3) wave pacing
+        if self.phase == "build":
+            self.phase_t -= dt
+            if self.phase_t <= 0:
+                self.start_wave(self.wave + 1)
+        else:
+            self.wave_t += dt
+            while self.pending and self.pending[0][0] <= self.wave_t:
+                _, kind = self.pending.pop(0)
+                self.spawn_enemy(kind)
+
+        # 4) enemies
+        for e in list(self.enemies):
+            if e.alive:
+                e.update(dt, self)
+        if self.state != "playing":
+            self.update_ambient(dt)
+            return
+
+        # 5) towers
+        for t in list(self.towers):
+            if t.alive:
+                t.update(dt, self)
+
+        # 6) projectiles
+        for a in self.arrows:
+            if a.alive:
+                a.update(dt, self)
+        for s in self.shells:
+            if s.alive:
+                s.update(dt, self)
+
+        # 7) cleanup + fx
+        self.arrows = [a for a in self.arrows if a.alive]
+        self.shells = [s for s in self.shells if s.alive]
+        self.enemies = [e for e in self.enemies if e.alive]
+        for fx in self.effects:
+            if fx.alive:
+                fx.update(dt)
+        self.effects = [fx for fx in self.effects if fx.alive]
+        self.particles = [p for p in self.particles if p.update(dt)]
+        self.floats = [f for f in self.floats if f.update(dt)]
+        if self.core_flash > 0:
+            self.core_flash = max(0.0, self.core_flash - dt)
+        self.update_shake(dt)
+
+        # 8) wave cleared?
+        if self.phase == "combat" and not self.pending and not self.enemies:
+            self.wave_cleared()
+
+    # ================================================================= render
+    def _tile_highlight(self, tx, ty, fill, line):
+        sx, sy = self.to_screen(tx + 0.5, ty + 0.5)
+        draw_diamond_tile(self.screen, (sx, sy), fill=fill, line=line, width=2)
+
+    def draw_range(self, wx, wy, radius, fill=(140, 220, 255, 24), line=(150, 226, 255, 150), width=2):
+        rx = radius * HALF_W * 1.4142
+        ry = radius * HALF_H * 1.4142
+        key = (round(rx), round(ry), fill, line, width)
+        surf = self.range_cache.get(key)
+        if surf is None:
+            surf = pygame.Surface((int(rx * 2) + 6, int(ry * 2) + 6), pygame.SRCALPHA)
+            rect = pygame.Rect(3, 3, int(rx * 2), int(ry * 2))
+            if fill:
+                pygame.draw.ellipse(surf, fill, rect)
+            if line:
+                pygame.draw.ellipse(surf, line, rect, width)
+            self.range_cache[key] = surf
+        sx, sy = self.to_screen(wx, wy)
+        self.screen.blit(surf, (round(sx - surf.get_width() / 2), round(sy - surf.get_height() / 2)))
+
+    def _hp_bar(self, screen, cx, y, w, frac, color):
+        x = round(cx - w / 2)
+        y = round(y)
+        pygame.draw.rect(screen, (10, 14, 26), (x - 1, y - 1, w + 2, 7), border_radius=3)
+        pygame.draw.rect(screen, (42, 52, 78), (x, y, w, 5), border_radius=2)
+        frac = max(0.0, min(1.0, frac))
+        if frac > 0:
+            fw = max(2, int(w * frac))
+            pygame.draw.rect(screen, color, (x, y, fw, 5), border_radius=2)
+
+    def _lunge_offset(self, e):
+        cx, cy = self.world.core[0] + 0.5, self.world.core[1] + 0.5
+        dx, dy = cx - e.x, cy - e.y
+        d = math.hypot(dx, dy) or 1.0
+        k = max(0.0, e.lunge_t / 0.2) * 4.0
+        sdx = (dx - dy) / d
+        sdy = (dx + dy) * 0.5 / d
+        return sdx * k, sdy * k
+
+    def draw(self):
+        screen = self.screen
+        frames = self.sheet
+        screen.fill(OCEAN_DEEP)
+        camx = self.cam_x + self.shake_x
+        camy = self.cam_y + self.shake_y
+        world = self.world
+        n = world.size
+        playing = self.state == "playing"
+
+        # ---------------------------------------------------------- terrain
+        water_idx = self._water_frame_index()
+        water_pair = self.water_cycle[water_idx]
+        for ty in range(n):
+            for tx in range(n):
+                sx = (tx - ty) * HALF_W + camx
+                sy = (tx + ty + 1) * HALF_H + camy
+                if sx < -68 or sx > WIDTH + 68 or sy < -16 or sy > HEIGHT + 52:
+                    continue
+                if world.grid[ty][tx] == S.WATER:
+                    _phase, flip = world.water_info.get((tx, ty), (0, False))
+                    img = water_pair[1 if flip else 0]
+                else:
+                    img = frames[world.tile_sprite(tx, ty, self.anim_time)]
+                screen.blit(img, (round(sx - 32), round(sy - 48)))
+
+        # ------------------------------------------------- ground overlays
+        if self.state in ("playing", "paused"):
+            if self.selected_tower is not None and self.selected_tower.alive:
+                t = self.selected_tower
+                self.draw_range(t.x + 0.5, t.y + 0.5, t.stat("range"),
+                                fill=(140, 220, 255, 22), line=(150, 226, 255, 150))
+            if playing:
+                if self.slot == 0:
+                    self.draw_range(self.player.x, self.player.y, MINE_RANGE,
+                                    fill=None, line=(255, 208, 120, 52), width=1)
+                ht = self.hover_tile
+                if ht is not None:
+                    tx, ty = ht
+                    if self.slot == 0:
+                        node = world.node_at.get(ht)
+                        if node is not None:
+                            d = math.hypot(tx + 0.5 - self.player.x, ty + 0.5 - self.player.y)
+                            col = (110, 232, 252) if d <= MINE_RANGE else (168, 178, 204)
+                            self._tile_highlight(tx, ty, col + (44,), col + (235,))
+                        tw = self.tower_at(tx, ty)
+                        if tw is not None:
+                            self._tile_highlight(tx, ty, (255, 208, 120, 40), (255, 208, 120, 225))
+                    elif SLOTS[self.slot]["kind"] == "build":
+                        ok, afford = self._build_check(tx, ty)
+                        if ok:
+                            col = (118, 232, 140) if afford else (255, 196, 90)
+                        else:
+                            col = (255, 108, 116)
+                        self._tile_highlight(tx, ty, col + (64,), col + (240,))
+                        rng = BUILD_DEFS[SLOTS[self.slot]["id"]]["range"][0]
+                        self.draw_range(tx + 0.5, ty + 0.5, rng, fill=(255, 255, 255, 14),
+                                        line=col + (160,), width=2)
+                if self.slot == 0 and self.mine_target is not None:
+                    node = self.mine_target
+                    if ht != (node["x"], node["y"]):
+                        self._tile_highlight(node["x"], node["y"], (255, 208, 120, 26),
+                                             (255, 208, 120, 190))
+        # ground-level fx (frost pulse rings)
+        for fx in self.effects:
+            if fx.ground:
+                sx, sy = self.to_screen(fx.x, fx.y)
+                screen.blit(frames[fx.frame_name()], (round(sx - 32), round(sy - 32)))
+
+        # ------------------------------------------------------- renderables
+        items = []
+        for p in world.props:
+            items.append((p["x"] + p["y"] + 1.0, 0, "prop", p))
+        for t in self.towers:
+            items.append((t.x + t.y + 1.0, 1, "tower", t))
+        cx_i, cy_i = world.core
+        items.append((cx_i + cy_i + 1.0, 1, "core", None))
+        items.append((self.player.x + self.player.y, 2, "player", None))
+        for e in self.enemies:
+            if e.alive:
+                items.append((e.x + e.y, 2, "enemy", e))
+        items.sort(key=lambda it: (it[0], it[1]))
+
+        for _, _, kind, obj in items:
+            if kind == "prop":
+                p = obj
+                sx, sy = self.to_screen(p["x"] + 0.5, p["y"] + 0.5)
+                screen.blit(frames[p["sprite"]], (round(sx - 32), round(sy - 48)))
+            elif kind == "tower":
+                t = obj
+                name = t.sprite_name()
+                sx, sy = self.to_screen(t.x + 0.5, t.y + 0.5)
+                img = self.flash[name] if t.flash_t > 0 else frames[name]
+                screen.blit(img, (round(sx - 32), round(sy - 48)))
+                if t.hp < t.max_hp:
+                    self._hp_bar(screen, sx, sy - 50, 38, t.hp / t.max_hp, UI_GREEN)
+            elif kind == "core":
+                name = "bld_camp" if self.core_hp > 0 else "bld_camp_out"
+                sx, sy = self.to_screen(cx_i + 0.5, cy_i + 0.5)
+                img = self.flash[name] if (self.core_flash > 0 and self.core_hp > 0) else frames[name]
+                screen.blit(img, (round(sx - 32), round(sy - 48)))
+            elif kind == "player":
+                name = self.player.sprite_name()
+                sx, sy = self.to_screen(self.player.x, self.player.y)
+                screen.blit(frames[name], (round(sx - 32), round(sy - 48)))
+            else:  # enemy
+                e = obj
+                d = e.defn
+                idx = int(e.anim_t) % 4
+                name = "%s_%d" % (d["prefix"], idx)
+                sx, sy = self.to_screen(e.x, e.y)
+                hop = -d.get("hop", 0.0) if idx == 2 else 0.0
+                if e.lunge_t > 0:
+                    lx, ly = self._lunge_offset(e)
+                    sx += lx
+                    sy += ly
+                img = self.flash[name] if e.flash_t > 0 else frames[name]
+                screen.blit(img, (round(sx - 32), round(sy - 48 + hop)))
+                if e.slow_t > 0:
+                    pygame.draw.ellipse(screen, (130, 226, 250),
+                                        (round(sx - 19), round(sy - 9), 38, 18), 2)
+                if e.hp < e.max_hp:
+                    h = 64 if e.boss else (54 if e.kind == "brute" else 40)
+                    w = 64 if e.boss else 36
+                    self._hp_bar(screen, sx, sy - h, w, e.hp / e.max_hp, UI_RED)
+
+        # -------------------------------------------------------- projectiles
+        for a in self.arrows:
+            if not a.alive:
+                continue
+            sx, sy = self.to_screen(a.x, a.y)
+            key = int(round(a.angle / 10.0)) * 10
+            img = self.arrow_cache.get(key)
+            if img is None:
+                img = pygame.transform.rotozoom(frames["proj_arrow"], key, 1.0)
+                self.arrow_cache[key] = img
+            screen.blit(img, img.get_rect(center=(round(sx), round(sy - 20))))
+        for s in self.shells:
+            if not s.alive:
+                continue
+            gx, gy = s.current()
+            sx, sy = self.to_screen(gx, gy)
+            t = min(1.0, max(0.0, s.t))
+            arc = math.sin(t * math.pi) * 78.0
+            screen.blit(self.mortar_shadow, (round(sx - 12), round(sy - 6)))
+            img = frames["proj_mortar"]
+            screen.blit(img, img.get_rect(center=(round(sx), round(sy - arc - 8))))
+
+        # ---------------------------------------------------------- air fx
+        for fx in self.effects:
+            if not fx.ground:
+                sx, sy = self.to_screen(fx.x, fx.y)
+                screen.blit(frames[fx.frame_name()], (round(sx - 32), round(sy - 32 - fx.z)))
+
+        # -------------------------------------------------------- build ghost
+        if playing and self.slot > 0 and self.hover_tile is not None:
+            sd = SLOTS[self.slot]
+            if sd["kind"] == "build" and world.in_bounds(*self.hover_tile):
+                tx, ty = self.hover_tile
+                sx, sy = self.to_screen(tx + 0.5, ty + 0.5)
+                ghost = frames[BUILD_DEFS[sd["id"]]["sprite"][0]].copy()
+                ghost.set_alpha(165)
+                screen.blit(ghost, (round(sx - 32), round(sy - 48)))
+                ok, afford = self._build_check(tx, ty)
+                if ok:
+                    col = (118, 232, 140) if afford else (255, 196, 90)
+                else:
+                    col = (255, 108, 116)
+                self._tile_highlight(tx, ty, None, col + (240,))
+
+        # --------------------------------------------------- mining progress
+        if playing and self.player.mining and self.mine_target is not None:
+            node = self.mine_target
+            sx, sy = self.to_screen(node["x"] + 0.5, node["y"] + 0.5)
+            self._hp_bar(screen, sx, sy - 60, 44, self.mine_cycle / MINE_HIT_TIME, UI_AMBER)
+
+        # ---------------------------------------------------------- particles
+        for p in self.particles:
+            k = max(0.0, p.life / p.max_life)
+            r = max(1, int(round(p.size * (0.35 + 0.65 * k))))
+            pygame.draw.circle(screen, p.color, (round(p.ix + camx), round(p.iy + camy)), r)
+
+        # ------------------------------------------------------ floating text
+        for f in self.floats:
+            alpha = int(255 * min(1.0, f.life / 0.3))
+            if alpha <= 0:
+                continue
+            draw_text(screen, f.text, (f.ix + camx, f.iy + camy), f.size, f.color,
+                      anchor="center", bold=f.bold, shadow=(12, 16, 28), alpha=alpha)
+
+        # --------------------------------------------------------------- HUD
+        self.hud.draw()

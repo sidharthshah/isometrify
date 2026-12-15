@@ -1,0 +1,11 @@
+# ISOMETRIFY runtime dependencies
+# Everything else (math, random, json, argparse, collections, ...) is Python's stdlib.
+#
+# pygame-ce provides the `pygame` module and is the actively maintained drop-in fork.
+# Tested with Python 3.14 and pygame-ce 2.5.8.
+# Optional (only for regenerating original audio with tools/generate_audio.py): numpy + ffmpeg.
+# Pre-rendered OGG music/SFX are committed under assets/audio/, so runtime needs pygame only.
+pygame-ce>=2.5.0
+
+# Prefer the original package instead? Swap the line above for:
+# pygame>=2.1.0
