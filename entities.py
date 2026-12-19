@@ -34,7 +34,7 @@ class Player:
         self.strike_cd = 0.0
         self.strike_anim = 0.0
 
-    def start_dash(self, mx, my):
+    def start_dash(self, mx, my, cd_mult=1.0):
         if self.dash_cd > 0.0 or self.dash_t > 0.0:
             return False
         mag = math.hypot(mx, my)
@@ -50,7 +50,7 @@ class Player:
             dx, dy = dx / m, dy / m
         self.dash_dir = (dx, dy)
         self.dash_t = DASH_DURATION
-        self.dash_cd = DASH_COOLDOWN
+        self.dash_cd = DASH_COOLDOWN * cd_mult
         return True
 
     def update(self, game, mx, my, dt):
@@ -62,11 +62,12 @@ class Player:
         if self.strike_anim > 0.0:
             self.strike_anim = max(0.0, self.strike_anim - dt)
 
+        spd_mult = 1.18 if game.has_tech("pro_boots") else 1.0
         self.moving = False
         if self.dash_t > 0.0:
             self.dash_t = max(0.0, self.dash_t - dt)
             dx, dy = self.dash_dir
-            speed = PLAYER_SPEED * DASH_SPEED_MULT * dt
+            speed = PLAYER_SPEED * spd_mult * DASH_SPEED_MULT * dt
             old_x, old_y = self.x, self.y
             self.x, self.y = world.move_circle(self.x, self.y, dx * speed, dy * speed, PLAYER_RADIUS)
             self.moving = math.hypot(self.x - old_x, self.y - old_y) > 1e-5
@@ -76,7 +77,7 @@ class Player:
             if mag > 1e-6:
                 mx /= mag
                 my /= mag
-                speed = PLAYER_SPEED * dt
+                speed = PLAYER_SPEED * spd_mult * dt
                 old_x, old_y = self.x, self.y
                 self.x, self.y = world.move_circle(self.x, self.y, mx * speed, my * speed, PLAYER_RADIUS)
                 # facing from screen-space direction (2:1 iso)
@@ -124,7 +125,10 @@ class Enemy:
         self.slow_t = 0.0
         self.stun_t = 0.0
         self.heal_t = d.get("heal_interval", 0.0) * 0.6
+        self.summon_t = d.get("summon_interval", 0.0)
         self.armor = float(d.get("armor", 0.0))
+        self.magic_resist = float(d.get("magic_resist", 0.0))
+        self.shield_hits = int(d.get("shield_hits", 0))
         self.flash_t = 0.0
         self.attack_t = 0.0
         self.lunge_t = 0.0
@@ -150,12 +154,19 @@ class Enemy:
             self.lunge_t -= dt
         self.anim_t += dt * self.defn["anim_fps"] * (0.45 if self.stun_t > 0 else 1.0)
 
-        # healer slime periodic pulse
+        # healer / overlord periodic pulse
         if "heal_amount" in self.defn and self.stun_t <= 0.0:
             self.heal_t -= dt
             if self.heal_t <= 0.0:
                 self.heal_t += self.defn["heal_interval"]
                 game.healer_pulse(self)
+
+        # overlord periodic summon
+        if "summon_interval" in self.defn and self.stun_t <= 0.0:
+            self.summon_t -= dt
+            if self.summon_t <= 0.0:
+                self.summon_t += self.defn["summon_interval"]
+                game.overlord_summon(self)
 
         if self.stun_t > 0.0:
             return
@@ -260,8 +271,17 @@ class Enemy:
     def hit(self, amount, game, show_number=False, dmg_type="normal"):
         if not self.alive:
             return
+        if self.shield_hits > 0:
+            self.shield_hits -= 1
+            self.flash_t = 0.08
+            game.burst(self.x, self.y, (130, 224, 255), 6, speed=46, size=2.2, life=0.25, y_off=-18)
+            if show_number:
+                game.add_float(self.x, self.y, "BLOCK", (140, 226, 255), size=13, bold=True, y_off=-36)
+            return
         if dmg_type == "arrow" and self.armor > 0.0:
             amount = max(1.0, amount * (1.0 - self.armor))
+        elif dmg_type in ("magic", "frost") and self.magic_resist > 0.0:
+            amount = max(1.0, amount * (1.0 - self.magic_resist))
         self.hp -= amount
         self.flash_t = 0.09
         if show_number:
@@ -289,6 +309,8 @@ class Tower:
         self.flash_t = 0.0
         self.invested = self.defn["costs"][0]
         self.buffed = False
+        self.laser_target = None
+        self.laser_ramp = 0.0
         self.alive = True
 
     def stat(self, key):
@@ -324,7 +346,7 @@ class Tower:
         if self.kind == "wall":
             return
         if self.cooldown > 0:
-            rate = AURA_RATE_MULT if self.buffed else 1.0
+            rate = (1.35 if game.has_tech("pro_aura") else AURA_RATE_MULT) if self.buffed else 1.0
             self.cooldown -= dt * rate
             return
         cx, cy = self.x + 0.5, self.y + 0.5
@@ -349,6 +371,19 @@ class Tower:
             if target is not None:
                 self.cooldown = self.stat("cooldown")
                 game.cast_lightning(self, target)
+        elif self.kind == "laser":
+            target = game.pick_strongest(cx, cy, rng)
+            if target is not None:
+                self.cooldown = self.stat("cooldown")
+                game.fire_laser(self, target)
+            else:
+                self.laser_target = None
+                self.laser_ramp = 0.0
+        elif self.kind == "trap":
+            hits = game.enemies_in_range(cx, cy, rng)
+            if hits:
+                self.cooldown = self.stat("cooldown")
+                game.trigger_trap(self, hits)
         elif self.kind == "harvester":
             self.cooldown = self.stat("cooldown")
             game.harvest_crystals(self)

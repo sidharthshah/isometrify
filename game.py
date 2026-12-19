@@ -19,7 +19,12 @@ from settings import (
     AURA_RANGE, NODE_RESPAWN_TIME_CAMPAIGN, NODE_RESPAWN_TIME_BLITZ,
     ZOOM_MIN, ZOOM_MAX,
     wave_bonus,
-    UI_BG, UI_TEXT, UI_MUTED, UI_AMBER, UI_CYAN, UI_GREEN, UI_RED, UI_GOLD,
+    UI_BG, UI_TEXT, UI_MUTED, UI_AMBER, UI_CYAN, UI_GREEN, UI_RED, UI_GOLD, UI_ESSENCE,
+)
+from tech_tree import (
+    BRANCHES, BRANCH_META, TECH_NODES, TECH_BY_ID,
+    nodes_for_branch, available_tp as calc_available_tp,
+    can_unlock as can_unlock_tech, is_building_unlocked,
 )
 from levels import (
     LEVELS, DIFFICULTIES, DIFFICULTY_META, LevelDef,
@@ -67,6 +72,11 @@ class Game:
         full = load_full_progress(save_path)
         self.progress = full["stars"]
         self.blitz_progress = full["blitz"]
+        self.unlocked_tech = set(full.get("tech", set()))
+        self.tech_return_state = "title"
+        self.tech_branch_idx = 0
+        self.tech_tier_idx = 0
+        self.essence = 0
         self.mode = mode if mode in (MODE_CAMPAIGN, MODE_BLITZ) else MODE_CAMPAIGN
         self.blitz_diff = blitz_diff if blitz_diff in BLITZ_PRESETS else "easy"
         self.blitz_preset = BLITZ_PRESETS[self.blitz_diff]
@@ -215,6 +225,61 @@ class Game:
             canvas.blit(small, (13, 20))
             sh["slime_mini_%d" % i] = canvas
 
+        # --- Laser Obelisk (magenta/amber crystal beam pillar)
+        for lvl in range(1, 4):
+            base = self._tint(sh["bld_spire_%d" % lvl], (255, 138, 210), boost=18)
+            y_eye = 22 - lvl * 3
+            pygame.draw.circle(base, (255, 92, 168), (32, y_eye), 6 + (lvl == 3))
+            pygame.draw.circle(base, (255, 240, 248), (32, y_eye), 3)
+            sh["bld_laser_%d" % lvl] = base
+        icon_l = self._tint(sh["icon_spire"], (255, 118, 198), boost=20)
+        pygame.draw.line(icon_l, (255, 236, 250), (32, 12), (32, 48), 3)
+        sh["icon_laser"] = icon_l
+
+        # --- Flame Trap (isometric burning brazier ground tile)
+        for lvl in range(1, 4):
+            surf = pygame.Surface((64, 64), pygame.SRCALPHA)
+            pts = [(32, 34), (54, 45), (32, 56), (10, 45)]
+            pygame.draw.polygon(surf, (76, 42, 32), pts)
+            pygame.draw.polygon(surf, (255, 138, 52), pts, 2)
+            inner = [(32, 38), (46, 45), (32, 52), (18, 45)]
+            flame_c = (255, 168, 54) if lvl == 1 else ((255, 126, 46) if lvl == 2 else (255, 92, 68))
+            pygame.draw.polygon(surf, flame_c, inner)
+            pygame.draw.circle(surf, (255, 238, 148), (32, 44), 4 + lvl)
+            sh["bld_trap_%d" % lvl] = surf
+        it = pygame.Surface((64, 64), pygame.SRCALPHA)
+        pygame.draw.polygon(it, (92, 48, 36), [(32, 22), (54, 34), (32, 46), (10, 34)])
+        pygame.draw.polygon(it, (255, 132, 52), [(32, 14), (42, 34), (32, 42), (22, 34)])
+        pygame.draw.circle(it, (255, 236, 132), (32, 33), 6)
+        sh["icon_trap"] = it
+
+        # --- Essence icon (violet glowing orb/diamond)
+        sh["icon_essence"] = self._tint(sh["icon_crystal"], (218, 126, 255), boost=22)
+
+        # --- Shield Slime (cyan energy bubble around purple/blue slime)
+        for i in range(4):
+            base = self._tint(sh["slime_purple_%d" % i], (138, 222, 255), boost=18)
+            pygame.draw.ellipse(base, (120, 234, 255, 220), (14, 16, 36, 34), 2)
+            sh["slime_shield_%d" % i] = base
+
+        # --- Warden Slime (magic-resistant violet brute)
+        for i in range(4):
+            base = self._tint(sh["slime_brute_%d" % i], (192, 122, 255), boost=18)
+            pygame.draw.ellipse(base, (226, 186, 255, 210), (16, 22, 32, 24), 2)
+            sh["slime_warden_%d" % i] = base
+
+        # --- Siege Bomber (crimson glowing volatile slime)
+        for i in range(4):
+            base = self._tint(sh["slime_brute_%d" % i], (255, 92, 82), boost=22)
+            pygame.draw.circle(base, (255, 236, 120), (32, 22), 4 + (i % 2))
+            sh["slime_bomber_%d" % i] = base
+
+        # --- Slime Overlord (giant magenta/crimson boss)
+        for i in range(4):
+            base = self._tint(sh["slime_king_%d" % i], (255, 108, 178), boost=20)
+            pygame.draw.ellipse(base, (255, 212, 102, 210), (12, 12, 40, 38), 2)
+            sh["slime_overlord_%d" % i] = base
+
     # ================================================================ water
     def _build_water_frames(self):
         """Pre-blend the 3 water frames into a gentle cyclic crossfade sequence."""
@@ -260,7 +325,7 @@ class Game:
         if not self.cursors:
             return
         want = "arrow"
-        if self.state in ("title", "level_select", "blitz_select", "victory", "gameover", "paused"):
+        if self.state in ("title", "level_select", "blitz_select", "tech_tree", "victory", "gameover", "paused"):
             want = "hand"
         elif self.state == "playing":
             hud = self.hud
@@ -277,6 +342,45 @@ class Game:
                 self._cursor_name = want
             except Exception:
                 pass
+
+    # ============================================================== tech tree
+    def has_tech(self, tech_id: str) -> bool:
+        return tech_id in self.unlocked_tech
+
+    def available_tp(self) -> int:
+        return calc_available_tp(self.progress, self.blitz_progress, self.unlocked_tech)
+
+    def _selected_tech_node(self):
+        branch = BRANCHES[self.tech_branch_idx % len(BRANCHES)]
+        nodes = nodes_for_branch(branch)
+        return nodes[max(0, min(self.tech_tier_idx, len(nodes) - 1))]
+
+    def open_tech_tree(self, return_state=None):
+        self.audio.play("ui_switch")
+        if return_state is not None:
+            self.tech_return_state = return_state
+        elif self.state in ("title", "level_select", "blitz_select"):
+            self.tech_return_state = self.state
+        self.state = "tech_tree"
+        self.keys.clear()
+        self.mouse_held = False
+        self.space_held = False
+
+    def unlock_tech(self, tech_id: str) -> bool:
+        ok, reason = can_unlock_tech(tech_id, self.unlocked_tech, self.available_tp())
+        if not ok:
+            self.audio.play("error")
+            return False
+        self.unlocked_tech.add(tech_id)
+        save_full_progress(self.progress, self.blitz_progress, self.save_path, self.unlocked_tech)
+        self.audio.play("confirm")
+        return True
+
+    def mine_range(self) -> float:
+        return MINE_RANGE * (1.25 if self.has_tech("pro_magnet") else 1.0)
+
+    def aura_range(self) -> float:
+        return AURA_RANGE + (0.6 if self.has_tech("pro_aura") else 0.0)
 
     # =============================================================== new game
     def _selected_level_def(self) -> LevelDef:
@@ -459,6 +563,7 @@ class Game:
         self.node_respawn_queue = []
 
         self.crystals = start_crystals
+        self.essence = 0
         self.crystals_mined = 0
         self.kills = 0
         self.towers_built = 0
@@ -571,8 +676,29 @@ class Game:
                 self.open_level_select()
             elif k == pygame.K_b:
                 self.open_blitz_select()
+            elif k == pygame.K_t:
+                self.open_tech_tree("title")
             elif k == pygame.K_ESCAPE:
                 self.running = False
+            return
+        if st == "tech_tree":
+            if k in (pygame.K_ESCAPE, pygame.K_t):
+                self.audio.play("ui_switch")
+                self.state = self.tech_return_state
+            elif k in (pygame.K_LEFT, pygame.K_a):
+                self.audio.play("ui_click", volume=0.6)
+                self.tech_branch_idx = (self.tech_branch_idx - 1) % len(BRANCHES)
+            elif k in (pygame.K_RIGHT, pygame.K_d):
+                self.audio.play("ui_click", volume=0.6)
+                self.tech_branch_idx = (self.tech_branch_idx + 1) % len(BRANCHES)
+            elif k in (pygame.K_UP, pygame.K_w):
+                self.audio.play("ui_click", volume=0.6)
+                self.tech_tier_idx = (self.tech_tier_idx - 1) % 4
+            elif k in (pygame.K_DOWN, pygame.K_s):
+                self.audio.play("ui_click", volume=0.6)
+                self.tech_tier_idx = (self.tech_tier_idx + 1) % 4
+            elif k in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                self.unlock_tech(self._selected_tech_node().id)
             return
         if st == "blitz_select":
             if k == pygame.K_ESCAPE:
@@ -689,11 +815,15 @@ class Game:
             self.audio.play("ui_switch")
             self.state = "paused"
             return
-        if pygame.K_1 <= k <= pygame.K_8:
+        if pygame.K_1 <= k <= pygame.K_9:
             idx = k - pygame.K_1
             if idx < len(SLOTS):
                 self.audio.play("ui_click")
                 self.select_slot(idx)
+            return
+        if k == pygame.K_0 and len(SLOTS) >= 10:
+            self.audio.play("ui_click")
+            self.select_slot(9)
             return
         if k in (pygame.K_LSHIFT, pygame.K_RSHIFT):
             self.try_dash()
@@ -720,8 +850,29 @@ class Game:
         if st == "title":
             if self.hud.title_btn_blitz.collidepoint(pos):
                 self.open_blitz_select()
+            elif self.hud.title_btn_tech.collidepoint(pos):
+                self.open_tech_tree("title")
             else:
                 self.open_level_select()
+            return
+        if st == "tech_tree":
+            hud = self.hud
+            for (bi, ti), rect in hud.tech_node_rects.items():
+                if rect.collidepoint(pos):
+                    if bi == self.tech_branch_idx and ti == self.tech_tier_idx:
+                        self.unlock_tech(self._selected_tech_node().id)
+                    else:
+                        self.audio.play("ui_click", volume=0.7)
+                        self.tech_branch_idx = bi
+                        self.tech_tier_idx = ti
+                    return
+            if hud.tech_unlock_btn.collidepoint(pos):
+                self.unlock_tech(self._selected_tech_node().id)
+                return
+            if hud.tech_back_btn.collidepoint(pos):
+                self.audio.play("ui_switch")
+                self.state = self.tech_return_state
+                return
             return
         if st == "blitz_select":
             hud = self.hud
@@ -901,7 +1052,11 @@ class Game:
     def try_build(self, kind, tx, ty):
         defn = BUILD_DEFS[kind]
         name = defn["name"]
-        ok, afford = self._build_check(tx, ty, cost=defn["costs"][0])
+        if not is_building_unlocked(kind, self.unlocked_tech):
+            self.deny("Unlock %s in Tech Tree" % name)
+            return
+        ess_cost = int(defn.get("essence_cost", 0))
+        ok, afford = self._build_check(tx, ty, cost=defn["costs"][0], essence_cost=ess_cost)
         if not ok:
             if not self.world.buildable(tx, ty):
                 self.deny("Can't build there")
@@ -911,22 +1066,36 @@ class Game:
                 self.deny("A slime is in the way!")
             return
         if not afford:
-            self.deny("Not enough crystals", flash=True)
+            if self.essence < ess_cost:
+                self.deny("Need %d Essence" % ess_cost, flash=True)
+            else:
+                self.deny("Not enough crystals", flash=True)
             return
         cost = defn["costs"][0]
         self.crystals -= cost
+        self.essence -= ess_cost
         tower = Tower(kind, tx, ty)
+        if self.has_tech("def_masonry"):
+            tower.max_hp = int(round(tower.max_hp * 1.30))
+            tower.hp = tower.max_hp
         self.towers.append(tower)
         self.towers_built += 1
         self.tower_stamp += 1
-        self.world.set_solid(tx, ty, True)
+        if not defn.get("walkable", False):
+            self.world.set_solid(tx, ty, True)
         cx, cy = tx + 0.5, ty + 0.5
         self.burst(cx, cy, (150, 220, 255), 10, speed=55, size=2.6)
         self.burst(cx, cy, (255, 206, 120), 6, speed=40, size=2.2)
         self.audio.play("build")
-        self.hud.add_notice("%s built  -%d" % (name, cost), color=UI_CYAN, icon="icon_crystal")
+        suffix = ("  -%dE" % ess_cost) if ess_cost > 0 else ""
+        self.hud.add_notice("%s built  -%d%s" % (name, cost, suffix), color=UI_CYAN, icon="icon_crystal")
 
-    def _build_check(self, tx, ty, cost=None):
+    def _build_check(self, tx, ty, cost=None, essence_cost=None):
+        sd = SLOTS[self.slot] if self.slot < len(SLOTS) else None
+        if sd is not None and sd["kind"] == "build" and cost is None:
+            if not is_building_unlocked(sd["id"], self.unlocked_tech):
+                return False, False
+            essence_cost = int(BUILD_DEFS[sd["id"]].get("essence_cost", 0))
         if not self.world.buildable(tx, ty):
             return False, False
         cx, cy = tx + 0.5, ty + 0.5
@@ -936,8 +1105,10 @@ class Game:
             if e.alive and math.hypot(e.x - cx, e.y - cy) < 0.65:
                 return False, False
         if cost is None:
-            cost = SLOTS[self.slot]["cost"]
-        return True, self.crystals >= cost
+            cost = sd["cost"] if sd else 0
+        if essence_cost is None:
+            essence_cost = 0
+        return True, (self.crystals >= cost and self.essence >= essence_cost)
 
     def try_upgrade(self):
         t = self.selected_tower
@@ -963,7 +1134,7 @@ class Game:
         t = self.selected_tower
         if t is None or not t.alive:
             return
-        value = t.sell_value
+        value = int(t.invested * (0.75 if self.has_tech("econ_market") else 0.5))
         name = t.defn["name"]
         self.crystals += value
         self.hud.pulse_crystals()
@@ -993,7 +1164,7 @@ class Game:
     def call_wave_early(self):
         if self.state != "playing" or self.phase != "build":
             return
-        bonus = EARLY_CALL_BONUS
+        bonus = EARLY_CALL_BONUS + (5 if self.has_tech("econ_market") else 0)
         self.crystals += bonus
         self.hud.pulse_crystals()
         self.hud.add_notice("Early call  +%d crystals" % bonus, color=UI_AMBER,
@@ -1006,12 +1177,13 @@ class Game:
         mouse_node = self.world.node_at.get(self.hover_tile) if self.hover_tile else None
         best = None
         best_d = 1e9
+        mrng = self.mine_range()
         for node in self.world.nodes:
             if node["charges"] <= 0:
                 continue
             nx, ny = node["x"] + 0.5, node["y"] + 0.5
             d = math.hypot(nx - px, ny - py)
-            if d > MINE_RANGE:
+            if d > mrng:
                 continue
             if node is mouse_node:
                 return node
@@ -1037,7 +1209,8 @@ class Game:
         if any(k in keys for k in KEY_S_DOWN):
             mx += 1.0
             my += 1.0
-        if self.player.start_dash(mx, my):
+        cd_mult = 0.75 if self.has_tech("pro_boots") else 1.0
+        if self.player.start_dash(mx, my, cd_mult=cd_mult):
             self.audio.play("ui_switch", volume=0.75)
             self.burst(self.player.x, self.player.y, (190, 236, 255), 8, speed=58, size=2.5, life=0.3)
             return True
@@ -1053,14 +1226,16 @@ class Game:
         self.player.strike_cd = STRIKE_COOLDOWN
         self.player.strike_anim = 0.18
         self.audio.play("hit", volume=0.9)
+        s_dmg = int(round(STRIKE_DAMAGE * (1.6 if self.has_tech("pro_pick") else 1.0)))
+        s_stun = STRIKE_STUN + (0.4 if self.has_tech("pro_pick") else 0.0)
         for e in targets:
-            e.stun_t = max(e.stun_t, STRIKE_STUN)
+            e.stun_t = max(e.stun_t, s_stun)
             dx, dy = e.x - px, e.y - py
             d = math.hypot(dx, dy) or 1.0
             nx, ny = e.x + dx / d * STRIKE_KNOCKBACK, e.y + dy / d * STRIKE_KNOCKBACK
             if self.world.in_bounds(int(nx), int(ny)) and not self.world.solid[int(ny)][int(nx)]:
                 e.x, e.y = nx, ny
-            e.hit(STRIKE_DAMAGE, self, show_number=True, dmg_type="melee")
+            e.hit(s_dmg, self, show_number=True, dmg_type="melee")
             self.burst(e.x, e.y, (255, 224, 130), 6, speed=52, size=2.4, life=0.32, y_off=-16)
         self.shake(2.5, 0.12)
         return True
@@ -1092,11 +1267,12 @@ class Game:
     def hit_node(self, node):
         node["charges"] -= 1
         self.audio.play("mine")
-        self.crystals += CRYSTAL_PER_HIT
-        self.crystals_mined += CRYSTAL_PER_HIT
+        gain = CRYSTAL_PER_HIT + (2 if self.has_tech("econ_deep_veins") else 0)
+        self.crystals += gain
+        self.crystals_mined += gain
         self.hud.pulse_crystals()
         nx, ny = node["x"] + 0.5, node["y"] + 0.5
-        self.add_float(nx, ny, "+%d" % CRYSTAL_PER_HIT, UI_CYAN, size=20, bold=True, y_off=-56)
+        self.add_float(nx, ny, "+%d" % gain, UI_CYAN, size=20, bold=True, y_off=-56)
         self.burst(nx, ny, (120, 236, 252), 7, speed=52, size=2.6, y_off=-24)
         if node["charges"] <= 0:
             node["charges"] = 0
@@ -1122,7 +1298,7 @@ class Game:
         counts, hp_mult, flavour = level_wave_recipe(self.level_def, wave)
         self.wave_hp_mult = hp_mult
         order = []
-        for k in ("green", "purple", "splitter", "armored", "healer", "brute", "king"):
+        for k in ("green", "purple", "splitter", "armored", "healer", "shield", "warden", "bomber", "brute", "king", "overlord"):
             order += [k] * counts.get(k, 0)
         interval = max(0.28, 0.60 - wave * 0.018)
         t = 0.25
@@ -1172,12 +1348,18 @@ class Game:
             self.last_stars = stars
             if stars > self.progress.get(self.level_def.id, 0):
                 self.progress[self.level_def.id] = stars
-                save_full_progress(self.progress, self.blitz_progress, self.save_path)
+                save_full_progress(self.progress, self.blitz_progress, self.save_path, self.unlocked_tech)
             self.audio.play("victory")
             self.state = "victory"
             self.selected_tower = None
             self.player.mining = False
             return
+        if self.has_tech("def_auto_repair"):
+            for t in self.towers:
+                if t.alive and t.hp < t.max_hp:
+                    t.hp = min(t.max_hp, t.hp + max(1, int(round(t.max_hp * 0.12))))
+        if self.has_tech("pro_magnet") and self.core_hp < self.core_max:
+            self.core_hp = min(self.core_max, self.core_hp + 10)
         self.audio.play("wave_clear")
         self.phase = "build"
         self.phase_t = self.build_time
@@ -1264,20 +1446,63 @@ class Game:
     def spawn_arrow(self, tower, target):
         cx, cy = tower.x + 0.5, tower.y + 0.5
         self.audio.play("arrow")
-        self.arrows.append(Arrow(cx, cy, target, tower.stat("damage")))
+        dmg = tower.stat("damage") * (1.20 if self.has_tech("wpn_fletching") else 1.0)
+        self.arrows.append(Arrow(cx, cy, target, dmg))
         self.burst(cx, cy, (255, 236, 180), 3, speed=26, size=1.8, life=0.22, y_off=-32)
 
     def cast_frost(self, tower, hits):
         cx, cy = tower.x + 0.5, tower.y + 0.5
         self.audio.play("frost")
         self.effects.append(Effect(cx, cy, "fx_frost", fps=14.0, ground=True))
-        dmg = tower.stat("damage")
-        slow_t = tower.stat("slow_time")
+        fm = 1.25 if self.has_tech("wpn_frost") else 1.0
+        dmg = tower.stat("damage") * fm
+        slow_t = tower.stat("slow_time") * fm
         for e in hits:
             if e.alive:
                 e.slow_t = max(e.slow_t, slow_t)
-                e.hit(dmg, self)
+                e.hit(dmg, self, dmg_type="frost")
                 self.burst(e.x, e.y, (170, 240, 255), 3, speed=30, size=1.8, life=0.3, y_off=-16)
+
+    def pick_strongest(self, x, y, rng):
+        best = None
+        best_hp = -1
+        for e in self.enemies:
+            if e.alive and math.hypot(e.x - x, e.y - y) <= rng:
+                if e.hp > best_hp:
+                    best_hp = e.hp
+                    best = e
+        return best
+
+    def fire_laser(self, tower, target):
+        if tower.laser_target is target:
+            tower.laser_ramp = min(2.4, tower.laser_ramp + 0.14)
+        else:
+            tower.laser_target = target
+            tower.laser_ramp = 1.0
+        dmg = tower.stat("damage") * tower.laser_ramp
+        target.hit(dmg, self, show_number=(tower.laser_ramp >= 1.5), dmg_type="magic")
+        self.burst(target.x, target.y, (255, 130, 200), 2, speed=28, size=1.8, life=0.18, y_off=-18)
+
+    def trigger_trap(self, tower, hits):
+        dmg = tower.stat("damage")
+        for e in hits:
+            if e.alive:
+                e.slow_t = max(e.slow_t, 0.7)
+                e.hit(dmg, self, dmg_type="splash")
+                self.burst(e.x, e.y, (255, 148, 62), 2, speed=24, size=2.0, life=0.22, y_off=-10)
+
+    def overlord_summon(self, boss):
+        self.audio.play("spawn", volume=0.7)
+        for i in range(2):
+            ang = math.tau * i / 2.0 + self.rng.uniform(-0.5, 0.5)
+            mx = boss.x + math.cos(ang) * 0.65
+            my = boss.y + math.sin(ang) * 0.65
+            if not (self.world.in_bounds(int(mx), int(my)) and not self.world.solid[int(my)][int(mx)]):
+                mx, my = boss.x, boss.y
+            m = Enemy("mini", mx, my, self.wave_hp_mult, phase=self.rng.uniform(0.0, 4.0),
+                      speed_mult=self.enemy_speed_mult)
+            self.enemies.append(m)
+        self.burst(boss.x, boss.y, (255, 118, 198), 10, speed=50, size=2.5, life=0.4, y_off=-18)
 
     def spawn_mortar(self, tower, target):
         cx, cy = tower.x + 0.5, tower.y + 0.5
@@ -1400,6 +1625,12 @@ class Game:
         self.kills += 1
         self.audio.play("squish")
         self.crystals += enemy.reward
+        ess = int(enemy.defn.get("essence", 0))
+        if ess > 0:
+            if self.has_tech("econ_essence"):
+                ess = max(ess + 1, int(round(ess * 1.5)))
+            self.essence += ess
+            self.add_float(enemy.x, enemy.y, "+%dE" % ess, UI_ESSENCE, size=15, bold=True, y_off=-48)
         self.hud.pulse_crystals()
         self.add_float(enemy.x, enemy.y, "+%d" % enemy.reward, UI_CYAN, size=18, bold=True, y_off=-32)
         base, dark, light = SLIME_COLORS[enemy.kind]
@@ -1407,9 +1638,14 @@ class Game:
         self.burst(enemy.x, enemy.y, base, n, speed=95 if enemy.boss else 70,
                    size=3.4 if enemy.boss else 2.8, life=0.6, y_off=-18)
         self.burst(enemy.x, enemy.y, light, max(3, n // 2), speed=60, size=2.2, life=0.45, y_off=-18)
+        if enemy.defn.get("explode_on_death"):
+            self.effects.append(Effect(enemy.x, enemy.y, "fx_explosion", fps=18.0, ground=False, z=10))
+            for t in list(self.towers):
+                if t.alive and not t.defn.get("walkable") and math.hypot(t.x + 0.5 - enemy.x, t.y + 0.5 - enemy.y) <= 1.6:
+                    self.damage_tower(t, 28, enemy)
         if enemy.boss:
             self.audio.play("boss_slain")
-            self.hud.show_banner("SLIME KING SLAIN", "+%d crystals" % enemy.reward,
+            self.hud.show_banner("%s SLAIN" % enemy.defn["name"].upper(), "+%d crystals" % enemy.reward,
                                  color=UI_GOLD, life=2.4)
             self.shake(9.0, 0.5)
         split_n = enemy.defn.get("split_count", 0)
@@ -1484,13 +1720,13 @@ class Game:
         return WIDTH / 2.0 - ix, HEIGHT / 2.0 - iy
 
     def snap_camera(self):
-        if self.state in ("title", "level_select", "blitz_select"):
+        if self.state in ("title", "level_select", "blitz_select", "tech_tree"):
             self.cam_x, self.cam_y = self._title_cam()
         else:
             self.cam_x, self.cam_y = self.cam_target()
 
     def update_camera(self, dt):
-        if self.state in ("title", "level_select", "blitz_select"):
+        if self.state in ("title", "level_select", "blitz_select", "tech_tree"):
             bx, by = self._title_cam()
             tx = bx + math.sin(self.anim_time * 0.33) * 30.0
             ty = by + math.cos(self.anim_time * 0.25) * 10.0
@@ -1507,7 +1743,7 @@ class Game:
         if st == "paused":
             self.audio.set_music_volume(0.24)
             return
-        if st in ("title", "level_select", "blitz_select"):
+        if st in ("title", "level_select", "blitz_select", "tech_tree"):
             want = "title"
         elif st == "playing":
             want = "boss" if any(e.boss and e.alive for e in self.enemies) else "gameplay"
@@ -1592,8 +1828,9 @@ class Game:
 
         # 5-pre) tower buff aura from player proximity
         px, py = self.player.x, self.player.y
+        arng = self.aura_range()
         for t in self.towers:
-            t.buffed = math.hypot(t.x + 0.5 - px, t.y + 0.5 - py) <= AURA_RANGE
+            t.buffed = math.hypot(t.x + 0.5 - px, t.y + 0.5 - py) <= arng
 
         # 3) wave pacing / blitz clock
         if self.mode == MODE_BLITZ:
@@ -1929,7 +2166,7 @@ class Game:
             r = max(1, int(round(p.size * (0.35 + 0.65 * k))))
             pygame.draw.circle(screen, p.color, (round(p.ix + camx), round(p.iy + camy)), r)
 
-        # ----------------------------------------------------- lightning arcs
+        # ----------------------------------------------------- lightning & laser beams
         for arc in self.arcs:
             if len(arc.points) < 2:
                 continue
@@ -1941,6 +2178,13 @@ class Game:
             # outer cyan glow + inner white core
             pygame.draw.lines(screen, arc.color, False, pts, 5)
             pygame.draw.lines(screen, (240, 252, 255), False, pts, 2)
+        for t in self.towers:
+            if t.kind == "laser" and t.alive and t.laser_target is not None and t.laser_target.alive:
+                sx1, sy1 = self.to_screen(t.x + 0.5, t.y + 0.5)
+                sx2, sy2 = self.to_screen(t.laser_target.x, t.laser_target.y)
+                w = max(2, int(round(2 + t.laser_ramp * 2)))
+                pygame.draw.line(screen, (255, 92, 178), (round(sx1), round(sy1 - 32)), (round(sx2), round(sy2 - 18)), w + 2)
+                pygame.draw.line(screen, (255, 240, 250), (round(sx1), round(sy1 - 32)), (round(sx2), round(sy2 - 18)), max(1, w - 1))
 
         # ------------------------------------------------------ floating text
         for f in self.floats:

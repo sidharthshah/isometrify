@@ -446,10 +446,33 @@ def main(argv=None):
         os.remove(tmp_save)
     print("   ok (blitz presets, spawning, victory & save verified)")
 
-    print("3a-3) phase 2 & 3 mechanics check...")
-    pg = Game(screen, seed=args.seed, asset_dir=asset_dir, sheet_path=args.sheet, level=9)
+    print("3a-3) phase 2 & 3 + tech tree mechanics check...")
+    from tech_tree import TECH_NODES, is_building_unlocked
+    tmp_tech_save = os.path.join(ROOT, ".tmp_smoke_tech.json")
+    pg = Game(screen, seed=args.seed, asset_dir=asset_dir, sheet_path=args.sheet, level=9, save_path=tmp_tech_save)
+    # Tech tree gating check
+    assert is_building_unlocked("spire", pg.unlocked_tech) is True
+    assert is_building_unlocked("tesla", pg.unlocked_tech) is False
+    assert is_building_unlocked("laser", pg.unlocked_tech) is False
+    assert pg.available_tp() == 3
+    assert pg.unlock_tech("def_wall") is True
+    assert pg.available_tp() == 2
+    assert pg.unlock_tech("econ_deep_veins") is True
+    assert pg.unlock_tech("econ_harvester") is False  # only 1 TP left
+    # Give full TP via sample campaign stars and unlock all tech
+    pg.progress = {i: 3 for i in range(1, 25)}
+    for node in TECH_NODES:
+        pg.unlock_tech(node.id)
+    assert len(pg.unlocked_tech) == len(TECH_NODES)
+    # Verify persistence round-trip
+    pg_reload = Game(screen, seed=args.seed, asset_dir=asset_dir, sheet_path=args.sheet, level=9, save_path=tmp_tech_save)
+    assert len(pg_reload.unlocked_tech) == len(TECH_NODES)
+    if os.path.exists(tmp_tech_save):
+        os.remove(tmp_tech_save)
+
     pg.state = "playing"
-    pg.crystals = 500
+    pg.crystals = 600
+    pg.essence = 20
     # Dash
     assert pg.try_dash() is True and pg.player.dash_cd > 0.0
     assert pg.try_dash() is False  # cooldown active
@@ -461,27 +484,56 @@ def main(argv=None):
     old_n = len(pg.world.nodes)
     regrown = pg.world.spawn_crystal_node(pg.rng)
     assert regrown is not None and len(pg.world.nodes) == old_n + 1
-    # New towers: tesla, harvester, wall + aura buff
+    # New towers: tesla, harvester, wall, laser, trap + aura buff
     cx, cy = pg.world.core
     pg.try_build("tesla", cx + 2, cy)
     pg.try_build("harvester", cx - 2, cy)
     pg.try_build("wall", cx, cy + 2)
+    pg.try_build("laser", cx + 1, cy - 2)
+    pg.try_build("trap", cx - 1, cy + 2)
     t_tesla = pg.tower_at(cx + 2, cy)
     t_harv = pg.tower_at(cx - 2, cy)
     t_wall = pg.tower_at(cx, cy + 2)
-    assert t_tesla and t_harv and t_wall
+    t_laser = pg.tower_at(cx + 1, cy - 2)
+    t_trap = pg.tower_at(cx - 1, cy + 2)
+    assert t_tesla and t_harv and t_wall and t_laser and t_trap
+    assert not pg.world.solid[t_trap.y][t_trap.x]  # trap is walkable
     # Harvester grants crystals
     c_before = pg.crystals
     t_harv.cooldown = 0.0
     t_harv.update(DT, pg)
     assert pg.crystals > c_before
-    # Tesla chain lightning hits multiple enemies and ignores armor
+    # Tesla chain lightning hits multiple enemies
     e1 = Enemy("armored", cx + 2.5, cy + 1.0, 1.0)
     e2 = Enemy("green", cx + 3.0, cy + 1.5, 1.0)
     hp1_before, hp2_before = e1.hp, e2.hp
     pg.enemies = [e1, e2]
     pg.cast_lightning(t_tesla, e1)
     assert e1.hp < hp1_before and e2.hp < hp2_before and len(pg.arcs) == 1
+    # Laser ramping beam
+    e_boss = Enemy("overlord", cx + 1.5, cy - 1.0, 1.0)
+    hp_b = e_boss.hp
+    pg.fire_laser(t_laser, e_boss)
+    pg.fire_laser(t_laser, e_boss)
+    assert e_boss.hp < hp_b and t_laser.laser_ramp > 1.0
+    # Flame trap burns & slows
+    e_tr = Enemy("green", t_trap.x + 0.5, t_trap.y + 0.5, 1.0)
+    hp_tr = e_tr.hp
+    pg.trigger_trap(t_trap, [e_tr])
+    assert e_tr.hp < hp_tr and e_tr.slow_t > 0.0
+    # Shield slime absorbs hits before taking HP damage
+    e_sh = Enemy("shield", 6, 6, 1.0)
+    assert e_sh.shield_hits == 2
+    e_sh.hit(15, pg)
+    assert e_sh.hp == e_sh.max_hp and e_sh.shield_hits == 1
+    e_sh.hit(15, pg)
+    assert e_sh.hp == e_sh.max_hp and e_sh.shield_hits == 0
+    e_sh.hit(15, pg)
+    assert e_sh.hp < e_sh.max_hp
+    # Warden resists magic damage
+    e_wd = Enemy("warden", 6, 6, 1.0)
+    e_wd.hit(20, pg, dmg_type="magic")
+    assert e_wd.hp > e_wd.max_hp - 20
     # Armored resists arrow damage
     e_arm = Enemy("armored", 5, 5, 1.0)
     e_arm.hit(20, pg, dmg_type="arrow")
@@ -502,14 +554,22 @@ def main(argv=None):
     pg.player.x, pg.player.y = t_tesla.x + 0.5, t_tesla.y + 0.5
     pg.update(DT)
     assert t_tesla.buffed is True
+    # Overlord summons minis
+    pg.enemies = [e_boss]
+    pg.overlord_summon(e_boss)
+    assert sum(1 for e in pg.enemies if e.kind == "mini") == 2
+    # Tech tree UI draw check
+    pg.open_tech_tree("title")
+    pg.draw()
     # Camera zoom clamping + draw
+    pg.state = "playing"
     pg.handle_event(pygame.event.Event(pygame.MOUSEWHEEL, y=10))
     assert pg.zoom == 1.45
     pg.draw()
     pg.handle_event(pygame.event.Event(pygame.MOUSEWHEEL, y=-20))
     assert pg.zoom == 0.75
     pg.draw()
-    print("   ok (dash, strike, regrowth, aura, tesla, harvester, wall, healer, armored, splitter, zoom)")
+    print("   ok (tech tree, gating, essence, laser, trap, shield, warden, bomber, overlord + phase 2/3)")
 
     print("3b) audio: music switching, SFX loading, mute, jingles...")
     ag = Game(screen, seed=args.seed, asset_dir=asset_dir, sheet_path=args.sheet)

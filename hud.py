@@ -31,13 +31,18 @@ from levels import (
     LEVELS, DIFFICULTIES, DIFFICULTY_META, levels_for_difficulty,
     MODE_CAMPAIGN, MODE_BLITZ, BLITZ_PRESETS, level_wave_recipe,
 )
+from tech_tree import (
+    BRANCHES, BRANCH_META, TECH_NODES, TECH_BY_ID,
+    nodes_for_branch, total_tp_earned, spent_tp, can_unlock as can_unlock_tech,
+    is_building_unlocked,
+)
 from ui import (
     draw_text, text_width, render_text, panel, bar, draw_sprite, skin_panel, button_skin,
     slot_skin, mult_sprite,
 )
 from settings import (
     UI_PANEL, UI_BORDER, UI_BORDER_HI, UI_TEXT, UI_MUTED, UI_AMBER,
-    UI_CYAN, UI_GREEN, UI_RED, UI_GOLD,
+    UI_CYAN, UI_GREEN, UI_RED, UI_GOLD, UI_ESSENCE,
 )
 
 PAD = 16
@@ -77,25 +82,25 @@ class HUD:
         self.core_panel = pygame.Rect(PAD, PAD, 304, 78)
         self.wave_panel = pygame.Rect(WIDTH // 2 - 196, PAD, 392, 78)
         self.boss_panel = pygame.Rect(WIDTH // 2 - 196, PAD + 86, 392, 30)
-        self.crystal_panel = pygame.Rect(WIDTH - PAD - 188, PAD, 188, 54)
-        self.minimap_panel = pygame.Rect(WIDTH - PAD - 188, PAD + 54 + 8, 188, 214)
+        self.crystal_panel = pygame.Rect(WIDTH - PAD - 210, PAD, 210, 62)
+        self.minimap_panel = pygame.Rect(WIDTH - PAD - 188, PAD + 62 + 8, 188, 214)
         self.map_rect = pygame.Rect(self.minimap_panel.x + 10, self.minimap_panel.y + 34, 168, 168)
         self.map_cell = self.map_rect.w / float(WORLD_SIZE)
 
-        self.slot_size = 58
-        self.slot_gap = 6
+        self.slot_size = 50
+        self.slot_gap = 4
         n_slots = len(SLOTS)
         hb_w = n_slots * self.slot_size + (n_slots - 1) * self.slot_gap + 20
-        self.hotbar_panel = pygame.Rect(WIDTH // 2 - hb_w // 2, HEIGHT - PAD - 82, hb_w, 82)
+        self.hotbar_panel = pygame.Rect(WIDTH // 2 - hb_w // 2, HEIGHT - PAD - 74, hb_w, 74)
         self.slot_rects = []
         for i in range(n_slots):
             x = self.hotbar_panel.x + 10 + i * (self.slot_size + self.slot_gap)
             y = self.hotbar_panel.y + 12
             self.slot_rects.append(pygame.Rect(x, y, self.slot_size, self.slot_size))
 
-        self.ctx_panel = pygame.Rect(PAD, HEIGHT - PAD - 164, 344, 164)
-        self.btn_upgrade = pygame.Rect(self.ctx_panel.x + 12, self.ctx_panel.bottom - 48, 154, 36)
-        self.btn_sell = pygame.Rect(self.ctx_panel.right - 12 - 154, self.ctx_panel.bottom - 48, 154, 36)
+        self.ctx_panel = pygame.Rect(PAD, HEIGHT - PAD - 164, 328, 164)
+        self.btn_upgrade = pygame.Rect(self.ctx_panel.x + 10, self.ctx_panel.bottom - 48, 148, 36)
+        self.btn_sell = pygame.Rect(self.ctx_panel.right - 10 - 148, self.ctx_panel.bottom - 48, 148, 36)
 
         # ---- level select layout -----------------------------------------
         tab_w, tab_h, tab_gap = 244, 48, 18
@@ -122,10 +127,29 @@ class HUD:
         self.ls_back_btn = pygame.Rect(self.ls_play_btn.x - 14 - 120, self.ls_detail_rect.centery - 24, 120, 48)
 
         # ---- title mode buttons ------------------------------------------
-        tbw, tbh, tbgap = 264, 58, 28
-        tbx0 = WIDTH // 2 - (2 * tbw + tbgap) // 2
+        tbw, tbh, tbgap = 224, 58, 20
+        tbx0 = WIDTH // 2 - (3 * tbw + 2 * tbgap) // 2
         self.title_btn_campaign = pygame.Rect(tbx0, 658, tbw, tbh)
         self.title_btn_blitz = pygame.Rect(tbx0 + tbw + tbgap, 658, tbw, tbh)
+        self.title_btn_tech = pygame.Rect(tbx0 + 2 * (tbw + tbgap), 658, tbw, tbh)
+
+        # ---- tech tree layout --------------------------------------------
+        nw, nh, ngap_x, ngap_y = 248, 86, 20, 18
+        tw_all = 4 * nw + 3 * ngap_x
+        tx0 = WIDTH // 2 - tw_all // 2
+        ty0 = 186
+        self.tech_col_x = [tx0 + bi * (nw + ngap_x) for bi in range(4)]
+        self.tech_node_rects = {}
+        for bi in range(4):
+            for ti in range(4):
+                self.tech_node_rects[(bi, ti)] = pygame.Rect(
+                    tx0 + bi * (nw + ngap_x),
+                    ty0 + ti * (nh + ngap_y),
+                    nw, nh,
+                )
+        self.tech_detail_rect = pygame.Rect(tx0, 608, tw_all, 108)
+        self.tech_unlock_btn = pygame.Rect(self.tech_detail_rect.right - 22 - 200, self.tech_detail_rect.centery - 24, 200, 48)
+        self.tech_back_btn = pygame.Rect(self.tech_unlock_btn.x - 14 - 120, self.tech_detail_rect.centery - 24, 120, 48)
 
         # ---- blitz select layout -----------------------------------------
         bzw, bzh, bzgap = 320, 290, 28
@@ -209,7 +233,7 @@ class HUD:
         g = self.game
         frames = g.sheet
         # pass 1: the in-game HUD
-        if g.state not in ("title", "level_select", "blitz_select"):
+        if g.state not in ("title", "level_select", "blitz_select", "tech_tree"):
             ov.fill((0, 0, 0, 0))
             self._draw_core(ov, g, frames)
             self._draw_wave(ov, g, frames)
@@ -315,11 +339,11 @@ class HUD:
     def _draw_wave_preview(self, ov, g, frames, wave_rect):
         next_wave = g.wave + 1
         counts, _hp_mult, _flav = level_wave_recipe(g.level_def, next_wave)
-        order = ("green", "purple", "splitter", "armored", "healer", "brute", "king")
+        order = ("green", "purple", "splitter", "armored", "healer", "shield", "warden", "bomber", "brute", "king", "overlord")
         items = [(k, counts[k]) for k in order if counts.get(k, 0) > 0]
         if not items:
             return
-        has_boss = counts.get("king", 0) > 0
+        has_boss = counts.get("king", 0) > 0 or counts.get("overlord", 0) > 0
         label = "NEXT WAVE:"
         label_w = text_width(label, 14, True)
         chip_gap = 8
@@ -357,11 +381,19 @@ class HUD:
         flash = self.insufficient_flash > 0 and int(self.insufficient_flash * 20) % 2 == 0
         skin_panel(ov, r, variant="navy", accent=UI_RED if flash else None)
         pulse = self.crystal_pulse > 0
-        size = 46 if pulse else 42
-        draw_sprite(ov, frames["icon_crystal"], (r.x + 30, r.y + r.height // 2), size=size)
-        draw_text(ov, "CRYSTALS", (r.x + 58, r.y + 9), 15, UI_MUTED, bold=True)
+        size = 34 if pulse else 30
+        draw_sprite(ov, frames["icon_crystal"], (r.x + 24, r.y + r.height // 2), size=size)
+        draw_text(ov, "CRYSTALS", (r.x + 44, r.y + 10), 12, UI_MUTED, bold=True)
         num_col = UI_CYAN if pulse else UI_TEXT
-        draw_text(ov, str(g.crystals), (r.x + 58, r.y + 22), 30, num_col, bold=True)
+        draw_text(ov, str(g.crystals), (r.x + 44, r.y + 24), 24, num_col, bold=True)
+
+        # Essence counter beside crystals
+        div_x = r.x + 118
+        pygame.draw.line(ov, (68, 84, 128, 160), (div_x, r.y + 12), (div_x, r.bottom - 12), 1)
+        if "icon_essence" in frames:
+            draw_sprite(ov, frames["icon_essence"], (div_x + 20, r.y + r.height // 2), size=26)
+        draw_text(ov, "ESSENCE", (div_x + 36, r.y + 10), 12, UI_MUTED, bold=True)
+        draw_text(ov, str(g.essence), (div_x + 36, r.y + 24), 24, UI_ESSENCE, bold=True)
 
     # ---------------------------------------------------------------- minimap
     def _draw_minimap(self, ov, g, frames):
@@ -462,7 +494,9 @@ class HUD:
             selected = (g.slot == i)
             hovered = (hovered_idx == i)
             rect = sr.move(0, -4) if selected else sr
-            afford = sd["kind"] == "tool" or g.crystals >= sd["cost"]
+            locked = (sd["kind"] == "build" and not is_building_unlocked(sd["id"], g.unlocked_tech))
+            ess_need = int(sd.get("essence", 0))
+            afford = (not locked) and (sd["kind"] == "tool" or (g.crystals >= sd["cost"] and g.essence >= ess_need))
             if selected:
                 pygame.draw.rect(ov, (255, 192, 84, 46), rect.inflate(8, 8), border_radius=14)
                 state = "selected"
@@ -480,29 +514,34 @@ class HUD:
             if selected:
                 pygame.draw.rect(ov, UI_AMBER, rect.inflate(-2, -2), 2, border_radius=8)
 
-            draw_sprite(ov, frames[sd["sprite"]], (rect.centerx, rect.centery + 1), size=40,
-                        alpha=255 if afford else 110)
+            draw_sprite(ov, frames[sd["sprite"]], (rect.centerx, rect.centery + 1), size=34,
+                        alpha=65 if locked else (255 if afford else 110))
 
-            # key badge
-            kb = pygame.Rect(rect.x + 3, rect.y + 3, 16, 16)
+            # key badge (1..9, 0)
+            key_lbl = str((i + 1) % 10)
+            kb = pygame.Rect(rect.x + 2, rect.y + 2, 15, 15)
             pygame.draw.rect(ov, (10, 14, 28, 232), kb, border_radius=4)
-            draw_text(ov, str(i + 1), (kb.centerx, kb.centery - 1), 14,
+            draw_text(ov, key_lbl, (kb.centerx, kb.centery - 1), 12,
                       UI_AMBER if selected else UI_MUTED, anchor="center", bold=True)
 
-            # bottom chip: cost or TOOL
-            if sd["cost"] > 0:
+            # bottom chip: LOCK, cost, or TOOL
+            if locked:
+                chip = pygame.Rect(rect.centerx - 19, rect.bottom - 17, 38, 15)
+                pygame.draw.rect(ov, (36, 18, 28, 235), chip, border_radius=6)
+                draw_text(ov, "LOCK", (chip.centerx, chip.centery - 1), 10, UI_RED, anchor="center", bold=True)
+            elif sd["cost"] > 0:
                 ctext = str(sd["cost"])
-                tw = text_width(ctext, 13, True)
-                chip = pygame.Rect(rect.right - 4 - tw - 21, rect.bottom - 19, tw + 21, 16)
-                pygame.draw.rect(ov, (10, 14, 28, 226), chip, border_radius=7)
-                draw_sprite(ov, frames["icon_crystal"], (chip.x + 9, chip.centery), size=14,
+                tw = text_width(ctext, 12, True)
+                chip = pygame.Rect(rect.right - 3 - tw - 17, rect.bottom - 17, tw + 17, 15)
+                pygame.draw.rect(ov, (10, 14, 28, 226), chip, border_radius=6)
+                draw_sprite(ov, frames["icon_crystal"], (chip.x + 8, chip.centery), size=12,
                             alpha=255 if afford else 130)
-                draw_text(ov, ctext, (chip.x + 17, chip.centery - 1), 13,
+                draw_text(ov, ctext, (chip.x + 15, chip.centery - 1), 12,
                           UI_TEXT if afford else UI_RED, anchor="midleft", bold=True)
             else:
-                chip = pygame.Rect(rect.centerx - 20, rect.bottom - 19, 40, 16)
-                pygame.draw.rect(ov, (10, 14, 28, 226), chip, border_radius=7)
-                draw_text(ov, "TOOL", (chip.centerx, chip.centery - 1), 12, UI_MUTED, anchor="center", bold=True)
+                chip = pygame.Rect(rect.centerx - 18, rect.bottom - 17, 36, 15)
+                pygame.draw.rect(ov, (10, 14, 28, 226), chip, border_radius=6)
+                draw_text(ov, "TOOL", (chip.centerx, chip.centery - 1), 10, UI_MUTED, anchor="center", bold=True)
 
         # compact dash cooldown & zoom indicator right above hotbar
         dp = pygame.Rect(r.right - 148, r.y - 24, 148, 20)
@@ -567,6 +606,12 @@ class HUD:
         elif t.kind == "tesla":
             stats = "DMG %d   RNG %.1f   CHAIN %d" % (
                 t.stat("damage"), t.stat("range"), int(t.stat("chain")))
+        elif t.kind == "laser":
+            stats = "BEAM %d/t   RNG %.1f   RAMP %.1fx" % (
+                t.stat("damage"), t.stat("range"), max(1.0, t.laser_ramp))
+        elif t.kind == "trap":
+            stats = "BURN %d   RNG %.1f   SLOW" % (
+                t.stat("damage"), t.stat("range"))
         elif t.kind == "harvester":
             stats = "+%d CRYSTALS   EVERY %.1fs" % (
                 int(t.stat("yield")), t.stat("cooldown"))
@@ -657,19 +702,28 @@ class HUD:
             lines = sd["desc"].split("\n")
             if sd["kind"] == "build":
                 d = BUILD_DEFS[sd["id"]]
-                if sd["id"] == "tesla":
-                    stat_line = "DMG %d · CHAIN %d · RNG %.1f" % (d["damage"][0], d["chain"][0], d["range"][0])
-                elif sd["id"] == "harvester":
-                    stat_line = "+%d crystals / %.1fs · HP %d" % (d["yield"][0], d["cooldown"][0], d["hp"][0])
-                elif sd["id"] == "wall":
-                    stat_line = "BLOCKER · HP %d" % d["hp"][0]
+                if not is_building_unlocked(sd["id"], g.unlocked_tech):
+                    lines = lines[:2] + ["LOCKED — unlock in Tech Tree (T)"]
                 else:
-                    stat_line = "DMG %d · RNG %.1f · HP %d" % (d["damage"][0], d["range"][0], d["hp"][0])
-                lines = lines[:2] + [
-                    stat_line,
-                    "Upgrade costs: %d, %d" % (d["costs"][1], d["costs"][2]),
-                ]
-            afford = sd["kind"] == "tool" or g.crystals >= sd["cost"]
+                    if sd["id"] == "tesla":
+                        stat_line = "DMG %d · CHAIN %d · RNG %.1f" % (d["damage"][0], d["chain"][0], d["range"][0])
+                    elif sd["id"] == "laser":
+                        stat_line = "BEAM %d/t · RNG %.1f · RAMPING" % (d["damage"][0], d["range"][0])
+                    elif sd["id"] == "trap":
+                        stat_line = "BURN %d · SLOW · WALKABLE" % d["damage"][0]
+                    elif sd["id"] == "harvester":
+                        stat_line = "+%d crystals / %.1fs · HP %d" % (d["yield"][0], d["cooldown"][0], d["hp"][0])
+                    elif sd["id"] == "wall":
+                        stat_line = "BLOCKER · HP %d" % d["hp"][0]
+                    else:
+                        stat_line = "DMG %d · RNG %.1f · HP %d" % (d["damage"][0], d["range"][0], d["hp"][0])
+                    ess = int(d.get("essence_cost", 0))
+                    cost_line = ("Cost: %d Crystals + %d Essence" % (d["costs"][0], ess)) if ess > 0 else ("Cost: %d Crystals" % d["costs"][0])
+                    lines = lines[:2] + [stat_line, cost_line]
+            afford = (sd["kind"] == "tool") or (
+                (sd["kind"] != "build" or is_building_unlocked(sd["id"], g.unlocked_tech))
+                and g.crystals >= sd["cost"] and g.essence >= int(sd.get("essence", 0))
+            )
             title = sd["name"] + ("  (%d)" % sd["cost"] if sd["cost"] > 0 else "")
             lw = max([text_width(title, 20, True)] + [text_width(l, 16) for l in lines])
             w = max(230, lw + 32)
@@ -965,6 +1019,113 @@ class HUD:
         draw_text(ov, "LEFT / RIGHT: difficulty   ·   ENTER: start   ·   ESC: title",
                   (WIDTH // 2, 668), 17, (164, 178, 214), anchor="midtop")
 
+    def _draw_tech_tree(self, ov, g, frames):
+        pygame.draw.rect(ov, (8, 10, 22, 196), (0, 0, WIDTH, HEIGHT))
+        tp_total = total_tp_earned(g.progress, g.blitz_progress)
+        tp_avail = g.available_tp()
+        draw_text(ov, "TECH TREE", (WIDTH // 2 + 3, 30 + 4), 68, (8, 10, 22), anchor="midtop", bold=True, display=True)
+        draw_text(ov, "TECH TREE", (WIDTH // 2, 30), 68, UI_AMBER, anchor="midtop", bold=True, display=True)
+        draw_text(ov, "Available: %d TP   ·   Total Earned: %d TP   ·   Unlocked: %d / %d"
+                  % (tp_avail, tp_total, len(g.unlocked_tech), len(TECH_NODES)),
+                  (WIDTH // 2, 98), 19, (204, 218, 246), anchor="midtop")
+
+        # prerequisite vertical connectors
+        for bi, branch in enumerate(BRANCHES):
+            bcol = BRANCH_META[branch]["color"]
+            nodes = nodes_for_branch(branch)
+            # column header
+            hdr_r = self.tech_node_rects[(bi, 0)]
+            draw_text(ov, BRANCH_META[branch]["label"], (hdr_r.centerx, 148), 20, bcol,
+                      anchor="midtop", bold=True)
+            for ti in range(len(nodes) - 1):
+                r1 = self.tech_node_rects[(bi, ti)]
+                r2 = self.tech_node_rects[(bi, ti + 1)]
+                lit = nodes[ti].id in g.unlocked_tech
+                pygame.draw.line(ov, bcol if lit else (64, 78, 114),
+                                 (r1.centerx, r1.bottom), (r2.centerx, r2.top), 3)
+
+        # node cards
+        for bi, branch in enumerate(BRANCHES):
+            bcol = BRANCH_META[branch]["color"]
+            nodes = nodes_for_branch(branch)
+            for ti, node in enumerate(nodes):
+                rect = self.tech_node_rects[(bi, ti)]
+                unlocked = node.id in g.unlocked_tech
+                ready, status_lbl = can_unlock_tech(node.id, g.unlocked_tech, tp_avail)
+                selected = (bi == g.tech_branch_idx and ti == g.tech_tier_idx)
+                hover = rect.collidepoint(g.mouse)
+                accent = bcol if (unlocked or selected) else (UI_BORDER_HI if (ready or hover) else None)
+                if selected:
+                    pygame.draw.rect(ov, (*bcol[:3], 52), rect.inflate(8, 8), border_radius=14)
+                skin_panel(
+                    ov, rect,
+                    variant="navy",
+                    accent=accent,
+                    accent_width=3 if selected else (2 if unlocked else 1),
+                    shadow=selected or unlocked,
+                )
+                # tier pill
+                tpill = pygame.Rect(rect.x + 10, rect.y + 10, 32, 20)
+                pygame.draw.rect(ov, (14, 20, 38, 225), tpill, border_radius=5)
+                draw_text(ov, "T%d" % node.tier, (tpill.centerx, tpill.centery - 1), 12,
+                          bcol if unlocked else UI_MUTED, anchor="center", bold=True)
+                # status / cost pill
+                ctext = "OWNED" if unlocked else "%d TP" % node.cost
+                ccol = UI_GREEN if unlocked else (UI_GOLD if ready else UI_MUTED)
+                cw = text_width(ctext, 12, True) + 14
+                cpill = pygame.Rect(rect.right - 10 - cw, rect.y + 10, cw, 20)
+                pygame.draw.rect(ov, (12, 18, 34, 225), cpill, border_radius=5)
+                draw_text(ov, ctext, (cpill.centerx, cpill.centery - 1), 12, ccol, anchor="center", bold=True)
+
+                # building icon if this node unlocks one
+                tx = rect.x + 12
+                if node.unlocks_building:
+                    ic = "icon_" + node.unlocks_building
+                    if ic in frames:
+                        draw_sprite(ov, frames[ic], (rect.x + 28, rect.y + 56), size=28,
+                                    alpha=255 if (unlocked or ready) else 120)
+                        tx = rect.x + 48
+                draw_text(ov, node.name, (tx, rect.y + 39), 17,
+                          UI_TEXT if (unlocked or ready) else (164, 174, 198), bold=True)
+                if node.unlocks_building:
+                    draw_text(ov, "Unlocks Tower", (tx, rect.y + 62), 12, bcol if unlocked else UI_MUTED)
+
+        # detail bar
+        sel = g._selected_tech_node()
+        bcol = BRANCH_META[sel.branch]["color"]
+        dr = self.tech_detail_rect
+        unlocked = sel.id in g.unlocked_tech
+        ready, status_lbl = can_unlock_tech(sel.id, g.unlocked_tech, tp_avail)
+        skin_panel(ov, dr, variant="navy", accent=bcol, accent_width=2)
+        draw_text(ov, "%s  ·  T%d %s" % (sel.name.upper(), sel.tier, BRANCH_META[sel.branch]["label"]),
+                  (dr.x + 22, dr.y + 16), 22, UI_TEXT, bold=True)
+        draw_text(ov, sel.desc, (dr.x + 22, dr.y + 48), 16, (210, 222, 246))
+        status_col = UI_GREEN if unlocked else (UI_GOLD if ready else UI_RED)
+        draw_text(ov, "Status: %s" % status_lbl, (dr.x + 22, dr.y + 76), 14, status_col, bold=True)
+
+        if unlocked:
+            button_skin(ov, self.tech_unlock_btn, color="Grey", hover=False, tint=(52, 62, 94))
+            draw_text(ov, "UNLOCKED", (self.tech_unlock_btn.centerx, self.tech_unlock_btn.centery - 1),
+                      19, UI_GREEN, anchor="center", bold=True)
+        elif ready:
+            button_skin(ov, self.tech_unlock_btn, color="Green", hover=self.tech_unlock_btn.collidepoint(g.mouse))
+            draw_text(ov, "UNLOCK (%d TP)" % sel.cost,
+                      (self.tech_unlock_btn.centerx, self.tech_unlock_btn.centery - 1),
+                      19, (16, 24, 38), anchor="center", bold=True)
+        else:
+            button_skin(ov, self.tech_unlock_btn, color="Grey", hover=False, tint=(52, 62, 94))
+            draw_text(ov, "LOCKED (%d TP)" % sel.cost,
+                      (self.tech_unlock_btn.centerx, self.tech_unlock_btn.centery - 1),
+                      18, (172, 184, 214), anchor="center", bold=True)
+
+        button_skin(ov, self.tech_back_btn, color="Grey", hover=self.tech_back_btn.collidepoint(g.mouse),
+                    tint=(78, 92, 130))
+        draw_text(ov, "BACK", (self.tech_back_btn.centerx, self.tech_back_btn.centery - 1),
+                  19, UI_TEXT, anchor="center", bold=True)
+
+        draw_text(ov, "ARROWS / WASD: navigate   ·   ENTER: unlock   ·   ESC / T: back",
+                  (WIDTH // 2, 740), 17, (164, 178, 214), anchor="midtop")
+
     def _draw_state_overlay(self, ov, g, frames):
         state = g.state
         if state == "title":
@@ -990,22 +1151,30 @@ class HUD:
             self._controls_card(ov, pygame.Rect(WIDTH // 2 - 380, 426, 760, 176))
             total_stars = sum(g.progress.values())
             blitz_cleared = sum(1 for r in g.blitz_progress.values() if r.get("cleared"))
-            draw_text(ov, "Campaign Stars: %d / %d   ·   Blitz Cleared: %d / 3"
-                      % (total_stars, len(LEVELS) * 3, blitz_cleared),
+            tp_avail = g.available_tp()
+            draw_text(ov, "Stars: %d / %d   ·   Blitz: %d / 3   ·   Tech: %d / %d (%d TP)"
+                      % (total_stars, len(LEVELS) * 3, blitz_cleared, len(g.unlocked_tech), len(TECH_NODES), tp_avail),
                       (WIDTH // 2, 618), 18, (206, 218, 244), anchor="midtop")
 
             c_btn = self.title_btn_campaign
             b_btn = self.title_btn_blitz
+            t_btn = self.title_btn_tech
             button_skin(ov, c_btn, color="Green", hover=c_btn.collidepoint(g.mouse))
-            draw_text(ov, "CAMPAIGN (ENTER)", (c_btn.centerx, c_btn.centery - 9), 21, (16, 24, 38),
+            draw_text(ov, "CAMPAIGN (ENTER)", (c_btn.centerx, c_btn.centery - 9), 19, (16, 24, 38),
                       anchor="center", bold=True)
-            draw_text(ov, "24 Levels", (c_btn.centerx, c_btn.centery + 12), 14, (28, 56, 36),
+            draw_text(ov, "24 Levels", (c_btn.centerx, c_btn.centery + 12), 13, (28, 56, 36),
                       anchor="center", bold=True)
 
             button_skin(ov, b_btn, color="Yellow", hover=b_btn.collidepoint(g.mouse))
-            draw_text(ov, "BLITZ (B)", (b_btn.centerx, b_btn.centery - 9), 21, (16, 24, 38),
+            draw_text(ov, "BLITZ (B)", (b_btn.centerx, b_btn.centery - 9), 19, (16, 24, 38),
                       anchor="center", bold=True)
-            draw_text(ov, "Timed Survival", (b_btn.centerx, b_btn.centery + 12), 14, (74, 52, 16),
+            draw_text(ov, "Timed Survival", (b_btn.centerx, b_btn.centery + 12), 13, (74, 52, 16),
+                      anchor="center", bold=True)
+
+            button_skin(ov, t_btn, color="Blue", hover=t_btn.collidepoint(g.mouse))
+            draw_text(ov, "TECH TREE (T)", (t_btn.centerx, t_btn.centery - 9), 19, UI_TEXT,
+                      anchor="center", bold=True)
+            draw_text(ov, "%d TP Available" % tp_avail, (t_btn.centerx, t_btn.centery + 12), 13, (206, 232, 255),
                       anchor="center", bold=True)
 
             draw_text(ov, "Icons · FX · UI · font: Kenney (kenney.nl, CC0)   ·   atlas: assets/spritesheet_annotated.png",
@@ -1016,6 +1185,9 @@ class HUD:
 
         elif state == "blitz_select":
             self._draw_blitz_select(ov, g, frames)
+
+        elif state == "tech_tree":
+            self._draw_tech_tree(ov, g, frames)
 
         elif state == "paused":
             pygame.draw.rect(ov, (8, 10, 22, 176), (0, 0, WIDTH, HEIGHT))

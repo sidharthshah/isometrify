@@ -1539,6 +1539,30 @@
       "slime_mini_2",
       "slime_mini_3"
     ],
+    "slime_shield": [
+      "slime_shield_0",
+      "slime_shield_1",
+      "slime_shield_2",
+      "slime_shield_3"
+    ],
+    "slime_warden": [
+      "slime_warden_0",
+      "slime_warden_1",
+      "slime_warden_2",
+      "slime_warden_3"
+    ],
+    "slime_bomber": [
+      "slime_bomber_0",
+      "slime_bomber_1",
+      "slime_bomber_2",
+      "slime_bomber_3"
+    ],
+    "slime_overlord": [
+      "slime_overlord_0",
+      "slime_overlord_1",
+      "slime_overlord_2",
+      "slime_overlord_3"
+    ],
     "player_sw_walk": [
       "player_sw_walk0",
       "player_sw_walk1",

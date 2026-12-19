@@ -304,9 +304,14 @@ def level_wave_recipe(level: LevelDef, wave: int):
             "healer": 1 + over // 2,
             "armored": 2 + over // 2,
             "splitter": 1 + over // 3,
+            "shield": 1 + over // 2,
+            "warden": 1 + over // 3,
+            "bomber": 1 + over // 3,
         }
         if over % 3 == 0:
             counts["king"] = 1 + over // 6
+        if over % 5 == 0 and over > 0:
+            counts["overlord"] = 1
         hp_mult = level.enemy_hp_mult * (1.0 + 0.09 * (total - 1)) * (1.30 ** over)
         return counts, hp_mult, "Endless wave %d - stay sharp!" % wave
 
@@ -369,16 +374,26 @@ def level_wave_recipe(level: LevelDef, wave: int):
             counts["splitter"] = max(1, int(round((wave - 2) * 0.40 * tier_scale)))
     if wave >= 5 and (level.difficulty != "easy" or is_final):
         counts["healer"] = max(1, (wave - 3) // 2)
+    if wave >= 5 and level.difficulty != "easy":
+        counts["shield"] = max(1, (wave - 3) // 2)
+    if wave >= 6 and level.difficulty != "easy":
+        counts["warden"] = max(1, (wave - 4) // 2)
+    if wave >= 7 and (level.difficulty == "hard" or (level.difficulty == "medium" and is_final)):
+        counts["bomber"] = max(1, (wave - 5) // 2)
 
-    # Give non-intro finales a Slime King climax
+    # Give non-intro finales a Slime King climax (and Overlord on Hard Lv 22-24!)
     if is_final and style != "intro" and total >= 7 and "king" not in counts:
         counts["king"] = 1
+    if is_final and level.difficulty == "hard" and level.id >= 22:
+        counts["overlord"] = 1
 
     # Clean zero entries
     counts = {k: int(v) for k, v in counts.items() if v > 0}
     hp_mult = level.enemy_hp_mult * (1.0 + 0.085 * (wave - 1))
 
-    if "king" in counts:
+    if "overlord" in counts:
+        flavour = "The Slime Overlord descends!"
+    elif "king" in counts:
         flavour = "The Slime Kings awaken!" if counts["king"] > 1 else "The Slime King awakens!"
     elif is_final:
         flavour = "Final wave - hold the line!"
@@ -469,12 +484,14 @@ def blitz_stage_info(preset: BlitzPreset, elapsed: float):
         ]
     if prog < 0.75:
         return interval, hp_mult, 3, "BRUTE SURGE", [
-            ("green", 0.26), ("purple", 0.26), ("brute", 0.18),
-            ("armored", 0.14), ("splitter", 0.10), ("healer", 0.06),
+            ("green", 0.20), ("purple", 0.20), ("brute", 0.16),
+            ("armored", 0.12), ("splitter", 0.08), ("healer", 0.06),
+            ("shield", 0.10), ("warden", 0.08),
         ]
     return interval, hp_mult, 4, "FINAL BLITZ", [
-        ("green", 0.18), ("purple", 0.26), ("brute", 0.22),
-        ("armored", 0.16), ("splitter", 0.10), ("healer", 0.08),
+        ("green", 0.14), ("purple", 0.20), ("brute", 0.16),
+        ("armored", 0.12), ("splitter", 0.08), ("healer", 0.06),
+        ("shield", 0.10), ("warden", 0.08), ("bomber", 0.06),
     ]
 
 
@@ -497,7 +514,7 @@ def default_save_path() -> str:
 
 def load_full_progress(path: str | None = None) -> dict:
     p = path or default_save_path()
-    data = {"stars": {}, "blitz": {}}
+    data = {"stars": {}, "blitz": {}, "tech": set()}
     if not os.path.exists(p):
         return data
     try:
@@ -515,18 +532,24 @@ def load_full_progress(path: str | None = None) -> dict:
                     "best_time": float(rec.get("best_time", 0.0)),
                     "best_stars": max(0, min(3, int(rec.get("best_stars", 0)))),
                 }
+        tech_raw = raw.get("tech", [])
+        if isinstance(tech_raw, list):
+            data["tech"] = {str(tid) for tid in tech_raw}
         return data
     except Exception:
         return data
 
 
 def save_full_progress(stars_by_level: dict[int, int], blitz_records: dict | None = None,
-                       path: str | None = None) -> None:
+                       path: str | None = None, unlocked_tech: set[str] | None = None) -> None:
     p = path or default_save_path()
+    if unlocked_tech is None:
+        unlocked_tech = load_full_progress(p)["tech"]
     try:
         payload = {
             "stars": {str(k): int(v) for k, v in sorted(stars_by_level.items()) if v > 0},
             "blitz": blitz_records or {},
+            "tech": sorted(unlocked_tech),
         }
         with open(p, "w", encoding="utf-8") as fh:
             json.dump(payload, fh, indent=2)
