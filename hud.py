@@ -36,6 +36,7 @@ from tech_tree import (
     nodes_for_branch, total_tp_earned, spent_tp, can_unlock as can_unlock_tech,
     is_building_unlocked,
 )
+from achievements import ACHIEVEMENTS, RARITY_META, metric_value
 from ui import (
     draw_text, text_width, render_text, panel, bar, draw_sprite, skin_panel, button_skin,
     slot_skin, mult_sprite,
@@ -101,6 +102,9 @@ class HUD:
         self.ctx_panel = pygame.Rect(PAD, HEIGHT - PAD - 164, 328, 164)
         self.btn_upgrade = pygame.Rect(self.ctx_panel.x + 10, self.ctx_panel.bottom - 48, 148, 36)
         self.btn_sell = pygame.Rect(self.ctx_panel.right - 10 - 148, self.ctx_panel.bottom - 48, 148, 36)
+        self.tech_hud_btn = pygame.Rect(
+            self.minimap_panel.x, self.minimap_panel.bottom + 8, self.minimap_panel.w, 34
+        )
 
         # ---- level select layout -----------------------------------------
         tab_w, tab_h, tab_gap = 244, 48, 18
@@ -127,11 +131,23 @@ class HUD:
         self.ls_back_btn = pygame.Rect(self.ls_play_btn.x - 14 - 120, self.ls_detail_rect.centery - 24, 120, 48)
 
         # ---- title mode buttons ------------------------------------------
-        tbw, tbh, tbgap = 224, 58, 20
-        tbx0 = WIDTH // 2 - (3 * tbw + 2 * tbgap) // 2
+        tbw, tbh, tbgap = 186, 58, 14
+        tbx0 = WIDTH // 2 - (4 * tbw + 3 * tbgap) // 2
         self.title_btn_campaign = pygame.Rect(tbx0, 658, tbw, tbh)
-        self.title_btn_blitz = pygame.Rect(tbx0 + tbw + tbgap, 658, tbw, tbh)
+        self.title_btn_blitz = pygame.Rect(tbx0 + (tbw + tbgap), 658, tbw, tbh)
         self.title_btn_tech = pygame.Rect(tbx0 + 2 * (tbw + tbgap), 658, tbw, tbh)
+        self.title_btn_badges = pygame.Rect(tbx0 + 3 * (tbw + tbgap), 658, tbw, tbh)
+
+        # ---- achievements layout (4x4 badge grid) ------------------------
+        aw, ah, agx, agy = 262, 118, 16, 14
+        ax0 = WIDTH // 2 - (4 * aw + 3 * agx) // 2
+        ay0 = 138
+        self.ach_card_rects = []
+        for idx in range(len(ACHIEVEMENTS)):
+            c = idx % 4
+            row = idx // 4
+            self.ach_card_rects.append(pygame.Rect(ax0 + c * (aw + agx), ay0 + row * (ah + agy), aw, ah))
+        self.ach_back_btn = pygame.Rect(WIDTH // 2 - 90, 682, 180, 48)
 
         # ---- tech tree layout --------------------------------------------
         nw, nh, ngap_x, ngap_y = 248, 86, 20, 18
@@ -224,7 +240,7 @@ class HUD:
 
     def mouse_over_ui(self, pos):
         rects = (self.core_panel, self.wave_panel, self.boss_panel, self.crystal_panel,
-                 self.minimap_panel, self.hotbar_panel, self.ctx_panel)
+                 self.minimap_panel, self.hotbar_panel, self.ctx_panel, self.tech_hud_btn)
         return any(r.collidepoint(pos) for r in rects)
 
     # =================================================================== draw
@@ -233,7 +249,7 @@ class HUD:
         g = self.game
         frames = g.sheet
         # pass 1: the in-game HUD
-        if g.state not in ("title", "level_select", "blitz_select", "tech_tree"):
+        if g.state not in ("title", "level_select", "blitz_select", "tech_tree", "achievements"):
             ov.fill((0, 0, 0, 0))
             self._draw_core(ov, g, frames)
             self._draw_wave(ov, g, frames)
@@ -371,35 +387,75 @@ class HUD:
             return
         has_boss = counts.get("king", 0) > 0 or counts.get("overlord", 0) > 0
         label = "NEXT WAVE:"
-        label_w = text_width(label, 14, True)
-        chip_gap = 8
-        chip_ws = []
+        label_w = text_width(label, 18, True)
+        chip_h = 36
+        chip_gap_x = 8
+        chip_gap_y = 6
+        max_row_w = 660
+
+        def chip_width(cnt):
+            return 36 + text_width("×%d" % cnt, 18, True) + 10
+
+        # pack chips into rows that fit safely between Camp Core and Island Map
+        rows = []
+        cur_row = []
+        cur_w = 0
         for k, cnt in items:
-            txt = "×%d" % cnt
-            chip_ws.append(26 + text_width(txt, 14, True) + 10)
-        total_w = max(210, 16 + label_w + 10 + sum(chip_ws) + chip_gap * (len(items) - 1) + 14)
-        pr = pygame.Rect(wave_rect.centerx - total_w // 2, wave_rect.bottom + 6, total_w, 34)
+            cw = chip_width(cnt)
+            need = cw if not cur_row else (chip_gap_x + cw)
+            if cur_row and cur_w + need > max_row_w:
+                rows.append((cur_row, cur_w))
+                cur_row = [(k, cnt, cw)]
+                cur_w = cw
+            else:
+                cur_row.append((k, cnt, cw))
+                cur_w += need
+        if cur_row:
+            rows.append((cur_row, cur_w))
+
+        widest = max(rw for _, rw in rows)
+        if len(rows) == 1:
+            total_w = max(290, 18 + label_w + 12 + widest + 16)
+            total_h = 52
+        else:
+            total_w = max(320, 18 + max(label_w, widest) + 18)
+            total_h = 30 + len(rows) * chip_h + (len(rows) - 1) * chip_gap_y + 10
+
+        pr = pygame.Rect(wave_rect.centerx - total_w // 2, wave_rect.bottom + 8, total_w, total_h)
         skin_panel(
             ov, pr,
             variant="purple" if has_boss else "navy",
             accent=(196, 120, 240) if has_boss else None,
             accent_width=2,
-            shadow=False,
+            shadow=True,
         )
-        draw_text(ov, label, (pr.x + 14, pr.centery - 1), 14,
-                  (240, 210, 255) if has_boss else UI_MUTED, anchor="midleft", bold=True)
-        cx = pr.x + 14 + label_w + 10
-        for (k, cnt), cw in zip(items, chip_ws):
-            chip = pygame.Rect(cx, pr.y + 5, cw, 24)
-            base_col = SLIME_COLORS.get(k, ((180, 190, 210),))[0]
-            pygame.draw.rect(ov, (12, 16, 30, 210), chip, border_radius=7)
-            pygame.draw.rect(ov, (*base_col, 140), chip, 1, border_radius=7)
-            spr_name = "%s_1" % ENEMY_DEFS[k]["prefix"]
-            if spr_name in frames:
-                draw_sprite(ov, frames[spr_name], (chip.x + 13, chip.centery), size=20)
-            draw_text(ov, "×%d" % cnt, (chip.x + 25, chip.centery - 1), 14,
-                      UI_TEXT if k != "king" else UI_GOLD, anchor="midleft", bold=True)
-            cx += cw + chip_gap
+
+        if len(rows) == 1:
+            draw_text(ov, label, (pr.x + 18, pr.centery - 1), 18,
+                      (240, 210, 255) if has_boss else UI_AMBER, anchor="midleft", bold=True)
+            start_y = pr.y + (pr.h - chip_h) // 2
+            x0 = pr.x + 18 + label_w + 12
+        else:
+            draw_text(ov, label, (pr.centerx, pr.y + 8), 16,
+                      (240, 210, 255) if has_boss else UI_AMBER, anchor="midtop", bold=True)
+            start_y = pr.y + 30
+            x0 = None
+
+        ry = start_y
+        for r_items, rw in rows:
+            cx = x0 if x0 is not None else (pr.centerx - rw // 2)
+            for k, cnt, cw in r_items:
+                chip = pygame.Rect(cx, ry, cw, chip_h)
+                base_col = SLIME_COLORS.get(k, ((180, 190, 210),))[0]
+                pygame.draw.rect(ov, (12, 16, 30, 220), chip, border_radius=9)
+                pygame.draw.rect(ov, (*base_col, 175), chip, 2, border_radius=9)
+                spr_name = "%s_1" % ENEMY_DEFS[k]["prefix"]
+                if spr_name in frames:
+                    draw_sprite(ov, frames[spr_name], (chip.x + 18, chip.centery), size=30)
+                draw_text(ov, "×%d" % cnt, (chip.x + 34, chip.centery - 1), 18,
+                          UI_TEXT if k not in ("king", "overlord") else UI_GOLD, anchor="midleft", bold=True)
+                cx += cw + chip_gap_x
+            ry += chip_h + chip_gap_y
 
     # ----------------------------------------------------- top-right crystals
     def _draw_crystals(self, ov, g, frames):
@@ -488,9 +544,29 @@ class HUD:
 
         pygame.draw.rect(ov, (10, 14, 28, 220), mr.inflate(6, 6), 2, border_radius=6)
 
+        # Tech Tree button docked cleanly below the minimap
+        tb = self.tech_hud_btn
+        tp_avail = g.available_tp()
+        tb_hover = tb.collidepoint(g.mouse) and g.state == "playing"
+        accent = UI_GOLD if tp_avail > 0 else (UI_BORDER_HI if tb_hover else None)
+        skin_panel(ov, tb, variant="navy", accent=accent, accent_width=2 if (tp_avail > 0 or tb_hover) else 1, shadow=False)
+        if "icon_tech_tree" in frames:
+            draw_sprite(ov, frames["icon_tech_tree"], (tb.x + 20, tb.centery), size=24)
+        if tp_avail > 0:
+            draw_text(ov, "TECH (T)", (tb.x + 36, tb.centery - 1), 14, UI_TEXT, anchor="midleft", bold=True)
+            pill_txt = "%d TP" % tp_avail
+            pw = text_width(pill_txt, 12, True) + 12
+            pill = pygame.Rect(tb.right - 8 - pw, tb.centery - 10, pw, 20)
+            pygame.draw.rect(ov, (44, 34, 12, 235), pill, border_radius=6)
+            pygame.draw.rect(ov, UI_GOLD, pill, 1, border_radius=6)
+            draw_text(ov, pill_txt, (pill.centerx, pill.centery - 1), 12, UI_GOLD, anchor="center", bold=True)
+        else:
+            draw_text(ov, "TECH TREE (T)", (tb.x + 36, tb.centery - 1), 14,
+                      UI_TEXT if tb_hover else UI_MUTED, anchor="midleft", bold=True)
+
     # -------------------------------------------------------------- notices
     def _draw_notices(self, ov, frames):
-        y = self.minimap_panel.bottom + 10
+        y = self.tech_hud_btn.bottom + 10
         for n in self.notices:
             life = n["life"]
             alpha = 255 if life > 0.45 else int(255 * max(0.0, life / 0.45))
@@ -656,7 +732,9 @@ class HUD:
         col = UI_GREEN if frac > 0.5 else (UI_AMBER if frac > 0.25 else UI_RED)
         bar(ov, pygame.Rect(r.x + 40, r.y + 70, r.w - 54, 10), frac, col, border=(8, 12, 24, 180))
 
-        if t.level < 3:
+        if t.building:
+            draw_text(ov, "BUILDING...  %.1fs left" % t.build_t, (r.x + 14, r.y + 88), 15, UI_AMBER, bold=True)
+        elif t.level < 3:
             draw_text(ov, "NEXT LV %d:  DMG %d   RNG %.1f" % (
                 t.level + 1, t.defn["damage"][t.level], t.defn["range"][t.level]),
                 (r.x + 14, r.y + 88), 15, (128, 160, 204))
@@ -744,7 +822,8 @@ class HUD:
                     else:
                         stat_line = "DMG %d · RNG %.1f · HP %d" % (d["damage"][0], d["range"][0], d["hp"][0])
                     ess = int(d.get("essence_cost", 0))
-                    cost_line = ("Cost: %d Crystals + %d Essence" % (d["costs"][0], ess)) if ess > 0 else ("Cost: %d Crystals" % d["costs"][0])
+                    bt = float(d.get("build_time", 0.0))
+                    cost_line = ("Cost: %d + %dE  ·  Build: %.1fs" % (d["costs"][0], ess, bt)) if ess > 0 else ("Cost: %d  ·  Build: %.1fs" % (d["costs"][0], bt))
                     lines = lines[:2] + [stat_line, cost_line]
             afford = (sd["kind"] == "tool") or (
                 (sd["kind"] != "build" or is_building_unlocked(sd["id"], g.unlocked_tech))
@@ -1157,6 +1236,60 @@ class HUD:
         draw_text(ov, "ARROWS / WASD: navigate   ·   ENTER: unlock   ·   ESC / T: back",
                   (WIDTH // 2, 740), 17, (164, 178, 214), anchor="midtop")
 
+    def _draw_achievements(self, ov, g, frames):
+        pygame.draw.rect(ov, (8, 10, 22, 196), (0, 0, WIDTH, HEIGHT))
+        unlocked_n = len(g.unlocked_achievements)
+        total_n = len(ACHIEVEMENTS)
+        self._draw_display_title(ov, "BADGES", 28, 66, UI_GOLD)
+        draw_text(ov, "Achievements Unlocked: %d / %d   ·   Kills: %d   ·   Mined: %d   ·   Towers: %d"
+                  % (unlocked_n, total_n, g.stats["kills"], g.stats["crystals_mined"], g.stats["towers_built"]),
+                  (WIDTH // 2, 96), 18, (206, 220, 248), anchor="midtop")
+
+        for idx, ach in enumerate(ACHIEVEMENTS):
+            rect = self.ach_card_rects[idx]
+            rmeta = RARITY_META[ach.rarity]
+            rcol = rmeta["color"]
+            unlocked = ach.id in g.unlocked_achievements
+            cur = metric_value(ach.metric, g.stats, g.progress, g.blitz_progress, g.unlocked_tech)
+            frac = min(1.0, cur / max(1, ach.target))
+            skin_panel(
+                ov, rect,
+                variant="navy",
+                accent=rcol if unlocked else None,
+                accent_width=2 if unlocked else 1,
+                shadow=unlocked,
+            )
+            # circular badge medallion
+            mc = (rect.x + 30, rect.y + 42)
+            pygame.draw.circle(ov, rcol if unlocked else (44, 54, 82), mc, 19)
+            pygame.draw.circle(ov, (16, 22, 40), mc, 19, 2)
+            if unlocked:
+                self._draw_star(ov, mc[0], mc[1], 9, filled=True)
+            else:
+                draw_text(ov, "?", (mc[0], mc[1] - 1), 16, UI_MUTED, anchor="center", bold=True)
+
+            # rarity badge top-right
+            draw_text(ov, rmeta["label"], (rect.right - 12, rect.y + 12), 11,
+                      rcol if unlocked else (112, 126, 158), anchor="topright", bold=True)
+            # name & description
+            draw_text(ov, ach.name, (rect.x + 56, rect.y + 26), 16,
+                      UI_TEXT if unlocked else (164, 174, 198), bold=True)
+            draw_text(ov, ach.desc, (rect.x + 56, rect.y + 48), 12,
+                      (196, 210, 238) if unlocked else (126, 138, 170))
+
+            # progress bar & counter
+            pb = pygame.Rect(rect.x + 14, rect.bottom - 28, rect.w - 28, 14)
+            bar(ov, pb, 1.0 if unlocked else frac, rcol if unlocked else (88, 118, 170),
+                border=(8, 12, 24, 200))
+            ptxt = "UNLOCKED" if unlocked else "%d / %d" % (min(cur, ach.target), ach.target)
+            draw_text(ov, ptxt, (pb.centerx, pb.centery - 1), 11,
+                      (16, 24, 38) if unlocked else UI_TEXT, anchor="center", bold=True)
+
+        self._draw_btn(ov, self.ach_back_btn, "BACK (ESC)", color="Grey",
+                       hover=self.ach_back_btn.collidepoint(g.mouse), tint=(78, 92, 130), size=19)
+        draw_text(ov, "ESC / A / ENTER: back to title",
+                  (WIDTH // 2, 744), 16, (164, 178, 214), anchor="midtop")
+
     def _draw_state_overlay(self, ov, g, frames):
         state = g.state
         if state == "title":
@@ -1182,22 +1315,29 @@ class HUD:
             total_stars = sum(g.progress.values())
             blitz_cleared = sum(1 for r in g.blitz_progress.values() if r.get("cleared"))
             tp_avail = g.available_tp()
-            draw_text(ov, "Stars: %d / %d   ·   Blitz: %d / 3   ·   Tech: %d / %d (%d TP)"
-                      % (total_stars, len(LEVELS) * 3, blitz_cleared, len(g.unlocked_tech), len(TECH_NODES), tp_avail),
-                      (WIDTH // 2, 618), 18, (206, 218, 244), anchor="midtop")
+            draw_text(ov, "Stars: %d / %d  ·  Blitz: %d / 3  ·  Tech: %d / %d (%d TP)  ·  Badges: %d / %d"
+                      % (total_stars, len(LEVELS) * 3, blitz_cleared,
+                         len(g.unlocked_tech), len(TECH_NODES), tp_avail,
+                         len(g.unlocked_achievements), len(ACHIEVEMENTS)),
+                      (WIDTH // 2, 618), 17, (206, 218, 244), anchor="midtop")
 
             c_btn = self.title_btn_campaign
             b_btn = self.title_btn_blitz
             t_btn = self.title_btn_tech
+            a_btn = self.title_btn_badges
             self._draw_btn(ov, c_btn, "CAMPAIGN (ENTER)", color="Green",
                            hover=c_btn.collidepoint(g.mouse), ink=(16, 24, 38),
-                           sub="24 Levels", sub_col=(28, 56, 36))
+                           size=16, sub="24 Levels", sub_col=(28, 56, 36))
             self._draw_btn(ov, b_btn, "BLITZ (B)", color="Yellow",
                            hover=b_btn.collidepoint(g.mouse), ink=(16, 24, 38),
-                           sub="Timed Survival", sub_col=(74, 52, 16))
+                           size=17, sub="Timed Survival", sub_col=(74, 52, 16))
             self._draw_btn(ov, t_btn, "TECH TREE (T)", color="Blue",
                            hover=t_btn.collidepoint(g.mouse), ink=UI_TEXT,
-                           sub="%d TP Available" % tp_avail, sub_col=(206, 232, 255))
+                           size=17, sub="%d TP Ready" % tp_avail, sub_col=(206, 232, 255))
+            self._draw_btn(ov, a_btn, "BADGES (A)", color="Grey", tint=(98, 78, 148),
+                           hover=a_btn.collidepoint(g.mouse), ink=UI_TEXT,
+                           size=17, sub="%d / %d Unlocked" % (len(g.unlocked_achievements), len(ACHIEVEMENTS)),
+                           sub_col=(236, 214, 255))
 
             draw_text(ov, "Icons · FX · UI · font: Kenney (kenney.nl, CC0)   ·   atlas: assets/spritesheet_annotated.png",
                       (WIDTH // 2, 752), 17, (150, 164, 198), anchor="midtop")
@@ -1210,6 +1350,9 @@ class HUD:
 
         elif state == "tech_tree":
             self._draw_tech_tree(ov, g, frames)
+
+        elif state == "achievements":
+            self._draw_achievements(ov, g, frames)
 
         elif state == "paused":
             pygame.draw.rect(ov, (8, 10, 22, 176), (0, 0, WIDTH, HEIGHT))

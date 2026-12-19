@@ -498,8 +498,12 @@ def main(argv=None):
     t_trap = pg.tower_at(cx - 1, cy + 2)
     assert t_tesla and t_harv and t_wall and t_laser and t_trap
     assert not pg.world.solid[t_trap.y][t_trap.x]  # trap is walkable
-    # Harvester grants crystals
+    # Harvester grants crystals once construction finishes
+    assert t_harv.building is True
     c_before = pg.crystals
+    t_harv.update(DT, pg)
+    assert pg.crystals == c_before  # still constructing
+    t_harv.build_t = 0.0
     t_harv.cooldown = 0.0
     t_harv.update(DT, pg)
     assert pg.crystals > c_before
@@ -560,6 +564,19 @@ def main(argv=None):
     assert sum(1 for e in pg.enemies if e.kind == "mini") == 2
     # Tech tree UI draw check
     pg.open_tech_tree("title")
+    pg.draw()
+    # Achievements & Badges check
+    from achievements import ACHIEVEMENTS
+    pg.stats["kills"] = 100
+    pg.stats["bosses_killed"] = 1
+    pg.stats["crystals_mined"] = 100
+    pg._check_achievements(save=False)
+    assert "first_blood" in pg.unlocked_achievements
+    assert "slime_hunter" in pg.unlocked_achievements
+    assert "boss_breaker" in pg.unlocked_achievements
+    assert "prospector" in pg.unlocked_achievements
+    assert len(ACHIEVEMENTS) == 16
+    pg.open_achievements()
     pg.draw()
     # Camera zoom clamping + draw
     pg.state = "playing"

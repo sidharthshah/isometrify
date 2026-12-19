@@ -26,6 +26,9 @@ from tech_tree import (
     nodes_for_branch, available_tp as calc_available_tp,
     can_unlock as can_unlock_tech, is_building_unlocked,
 )
+from achievements import (
+    ACHIEVEMENTS, RARITY_META, default_stats, check_new_achievements,
+)
 from levels import (
     LEVELS, DIFFICULTIES, DIFFICULTY_META, LevelDef,
     MODE_CAMPAIGN, MODE_BLITZ, BLITZ_PRESETS, blitz_stage_info, blitz_boss_times,
@@ -80,6 +83,8 @@ class Game:
         self.progress = full["stars"]
         self.blitz_progress = full["blitz"]
         self.unlocked_tech = set(full.get("tech", set()))
+        self.unlocked_achievements = set(full.get("achievements", set()))
+        self.stats = dict(full.get("stats", default_stats()))
         self.tech_return_state = "title"
         self.tech_branch_idx = 0
         self.tech_tier_idx = 0
@@ -270,6 +275,32 @@ class Game:
         # --- Essence icon (violet glowing orb/diamond)
         sh["icon_essence"] = self._tint(sh["icon_crystal"], (218, 126, 255), boost=22)
 
+        # --- Tech Tree icon (branching glowing node network)
+        itech = pygame.Surface((64, 64), pygame.SRCALPHA)
+        pygame.draw.circle(itech, (80, 176, 255, 44), (32, 32), 26)
+        root = (32, 50)
+        mid = (32, 34)
+        left = (15, 18)
+        top = (32, 13)
+        right = (49, 18)
+        # connecting edges
+        pygame.draw.line(itech, (130, 210, 255), root, mid, 4)
+        pygame.draw.line(itech, (130, 210, 255), mid, left, 3)
+        pygame.draw.line(itech, (130, 210, 255), mid, top, 3)
+        pygame.draw.line(itech, (130, 210, 255), mid, right, 3)
+        # glowing nodes
+        for pt, col, r in (
+            (root, (255, 196, 84), 6),
+            (mid, (118, 226, 138), 6),
+            (left, (110, 228, 246), 6),
+            (top, (255, 196, 84), 6),
+            (right, (255, 118, 128), 6),
+        ):
+            pygame.draw.circle(itech, (20, 28, 52), pt, r + 2)
+            pygame.draw.circle(itech, col, pt, r)
+            pygame.draw.circle(itech, (255, 255, 255), (pt[0] - 2, pt[1] - 2), 2)
+        sh["icon_tech_tree"] = itech
+
         # --- Shield Slime (cyan energy bubble around purple/blue slime)
         for i in range(4):
             base = self._tint(sh["slime_purple_%d" % i], (138, 222, 255), boost=18)
@@ -339,11 +370,13 @@ class Game:
         if not self.cursors:
             return
         want = "arrow"
-        if self.state in ("title", "level_select", "blitz_select", "tech_tree", "victory", "gameover", "paused"):
+        if self.state in ("title", "level_select", "blitz_select", "tech_tree", "achievements", "victory", "gameover", "paused"):
             want = "hand"
         elif self.state == "playing":
             hud = self.hud
             if hud.hit_slot(self.mouse) is not None:
+                want = "hand"
+            elif hud.tech_hud_btn.collidepoint(self.mouse):
                 want = "hand"
             elif (self.selected_tower is not None and
                   (hud.btn_upgrade.collidepoint(self.mouse) or hud.btn_sell.collidepoint(self.mouse))):
@@ -412,10 +445,34 @@ class Game:
         self.audio.play("ui_switch")
         if return_state is not None:
             self.tech_return_state = return_state
-        elif self.state in ("title", "level_select", "blitz_select"):
+        elif self.state in ("title", "level_select", "blitz_select", "playing", "paused"):
             self.tech_return_state = self.state
         self.state = "tech_tree"
         self._clear_input()
+
+    def _save_all(self):
+        save_full_progress(
+            self.progress, self.blitz_progress, self.save_path,
+            self.unlocked_tech, self.unlocked_achievements, self.stats,
+        )
+
+    def _check_achievements(self, save=True):
+        newly = check_new_achievements(
+            self.unlocked_achievements, self.stats,
+            self.progress, self.blitz_progress, self.unlocked_tech,
+        )
+        for ach in newly:
+            rcol = RARITY_META[ach.rarity]["color"]
+            self.hud.add_notice("BADGE: %s" % ach.name, color=rcol, icon="icon_coin", life=4.2)
+            self.audio.play("confirm", volume=0.85)
+        if newly and save:
+            self._save_all()
+        return newly
+
+    def open_achievements(self):
+        self.audio.play("ui_switch")
+        self._clear_input()
+        self.state = "achievements"
 
     def unlock_tech(self, tech_id: str) -> bool:
         ok, reason = can_unlock_tech(tech_id, self.unlocked_tech, self.available_tp())
@@ -423,7 +480,8 @@ class Game:
             self.audio.play("error")
             return False
         self.unlocked_tech.add(tech_id)
-        save_full_progress(self.progress, self.blitz_progress, self.save_path, self.unlocked_tech)
+        self._check_achievements(save=False)
+        self._save_all()
         self.audio.play("confirm")
         return True
 
@@ -518,7 +576,8 @@ class Game:
                 "best_stars": prev["best_stars"],
             }
         self.blitz_new_best = new_best
-        save_full_progress(self.progress, self.blitz_progress, self.save_path)
+        self._check_achievements(save=False)
+        self._save_all()
 
     def start_next_level(self):
         if self.level_def.id < len(LEVELS):
@@ -721,8 +780,15 @@ class Game:
                 self.open_blitz_select()
             elif k == pygame.K_t:
                 self.open_tech_tree("title")
+            elif k == pygame.K_a:
+                self.open_achievements()
             elif k == pygame.K_ESCAPE:
                 self.running = False
+            return
+        if st == "achievements":
+            if k in (pygame.K_ESCAPE, pygame.K_a, pygame.K_RETURN, pygame.K_KP_ENTER):
+                self.audio.play("ui_switch")
+                self.state = "title"
             return
         if st == "tech_tree":
             if k in (pygame.K_ESCAPE, pygame.K_t):
@@ -747,6 +813,8 @@ class Game:
             if k == pygame.K_ESCAPE:
                 self.audio.play("ui_switch")
                 self.state = "title"
+            elif k == pygame.K_t:
+                self.open_tech_tree("blitz_select")
             elif k in (pygame.K_LEFT, pygame.K_a, pygame.K_q):
                 ci = (DIFFICULTIES.index(self.blitz_diff) - 1) % len(DIFFICULTIES)
                 self.audio.play("ui_click", volume=0.7)
@@ -763,6 +831,8 @@ class Game:
             if k == pygame.K_ESCAPE:
                 self.audio.play("ui_switch")
                 self.state = "title"
+            elif k == pygame.K_t:
+                self.open_tech_tree("level_select")
             elif k in (pygame.K_TAB, pygame.K_e):
                 ci = (DIFFICULTIES.index(self.select_diff) + 1) % len(DIFFICULTIES)
                 self.audio.play("ui_switch")
@@ -790,6 +860,8 @@ class Game:
             if k in (pygame.K_p, pygame.K_ESCAPE):
                 self.audio.play("ui_switch")
                 self.state = "playing"
+            elif k == pygame.K_t:
+                self.open_tech_tree("paused")
             elif k == pygame.K_r:
                 self.audio.play("ui_switch")
                 self.new_game()
@@ -871,6 +943,9 @@ class Game:
         if k == pygame.K_x:
             self.sell_selected()
             return
+        if k == pygame.K_t:
+            self.open_tech_tree("playing")
+            return
         if k in (pygame.K_RETURN, pygame.K_KP_ENTER):
             if self.phase == "build":
                 self.call_wave_early()
@@ -889,8 +964,15 @@ class Game:
                 self.open_blitz_select()
             elif self.hud.title_btn_tech.collidepoint(pos):
                 self.open_tech_tree("title")
+            elif self.hud.title_btn_badges.collidepoint(pos):
+                self.open_achievements()
             else:
                 self.open_level_select()
+            return
+        if st == "achievements":
+            if self.hud.ach_back_btn.collidepoint(pos):
+                self.audio.play("ui_switch")
+                self.state = "title"
             return
         if st == "tech_tree":
             hud = self.hud
@@ -1008,6 +1090,9 @@ class Game:
             self.audio.play("ui_click")
             self.select_slot(idx)
             return
+        if self.hud.tech_hud_btn.collidepoint(pos):
+            self.open_tech_tree("playing")
+            return
         if self.hud.wave_panel.collidepoint(pos):
             if self.phase == "build":
                 self.call_wave_early()
@@ -1111,6 +1196,8 @@ class Game:
             tower.hp = tower.max_hp
         self.towers.append(tower)
         self.towers_built += 1
+        self.stats["towers_built"] += 1
+        self._check_achievements(save=False)
         self.tower_stamp += 1
         if not defn.get("walkable", False):
             self.world.set_solid(tx, ty, True)
@@ -1118,8 +1205,16 @@ class Game:
         self.burst(cx, cy, (150, 220, 255), 10, speed=55, size=2.6)
         self.burst(cx, cy, (255, 206, 120), 6, speed=40, size=2.2)
         self.audio.play("build")
+        bt = float(defn.get("build_time", 0.0))
         suffix = ("  -%dE" % ess_cost) if ess_cost > 0 else ""
-        self.hud.add_notice("%s built  -%d%s" % (name, cost, suffix), color=UI_CYAN, icon="icon_crystal")
+        self.hud.add_notice("%s constructing (%.1fs)  -%d%s" % (name, bt, cost, suffix),
+                            color=UI_AMBER, icon="icon_crystal")
+
+    def on_tower_built_complete(self, tower):
+        cx, cy = tower.x + 0.5, tower.y + 0.5
+        self.burst(cx, cy, (255, 224, 120), 10, speed=58, size=2.6, life=0.45, y_off=-18)
+        self.burst(cx, cy, (140, 232, 255), 6, speed=46, size=2.2, life=0.38, y_off=-18)
+        self.audio.play("confirm", volume=0.7)
 
     def _build_check(self, tx, ty, cost=None, essence_cost=None):
         sd = SLOTS[self.slot] if self.slot < len(SLOTS) else None
@@ -1288,6 +1383,8 @@ class Game:
         gain = CRYSTAL_PER_HIT + (2 if self.has_tech("econ_deep_veins") else 0)
         self.crystals += gain
         self.crystals_mined += gain
+        self.stats["crystals_mined"] += gain
+        self._check_achievements(save=False)
         self.hud.pulse_crystals()
         nx, ny = node["x"] + 0.5, node["y"] + 0.5
         self.add_float(nx, ny, "+%d" % gain, UI_CYAN, size=20, bold=True, y_off=-56)
@@ -1366,7 +1463,8 @@ class Game:
             self.last_stars = stars
             if stars > self.progress.get(self.level_def.id, 0):
                 self.progress[self.level_def.id] = stars
-                save_full_progress(self.progress, self.blitz_progress, self.save_path, self.unlocked_tech)
+            self._check_achievements(save=False)
+            self._save_all()
             self.audio.play("victory")
             self.state = "victory"
             self.selected_tower = None
@@ -1633,6 +1731,10 @@ class Game:
 
     def on_enemy_killed(self, enemy):
         self.kills += 1
+        self.stats["kills"] += 1
+        if enemy.boss:
+            self.stats["bosses_killed"] += 1
+        self._check_achievements(save=False)
         self.audio.play("squish")
         self.crystals += enemy.reward
         ess = int(enemy.defn.get("essence", 0))
@@ -1722,13 +1824,13 @@ class Game:
         return WIDTH / 2.0 - ix, HEIGHT / 2.0 - iy
 
     def snap_camera(self):
-        if self.state in ("title", "level_select", "blitz_select", "tech_tree"):
+        if self.state in ("title", "level_select", "blitz_select", "tech_tree", "achievements"):
             self.cam_x, self.cam_y = self._title_cam()
         else:
             self.cam_x, self.cam_y = self.cam_target()
 
     def update_camera(self, dt):
-        if self.state in ("title", "level_select", "blitz_select", "tech_tree"):
+        if self.state in ("title", "level_select", "blitz_select", "tech_tree", "achievements"):
             bx, by = self._title_cam()
             tx = bx + math.sin(self.anim_time * 0.33) * 30.0
             ty = by + math.cos(self.anim_time * 0.25) * 10.0
@@ -1745,7 +1847,7 @@ class Game:
         if st == "paused":
             self.audio.set_music_volume(0.24)
             return
-        if st in ("title", "level_select", "blitz_select", "tech_tree"):
+        if st in ("title", "level_select", "blitz_select", "tech_tree", "achievements"):
             want = "title"
         elif st == "playing":
             want = "boss" if any(e.boss and e.alive for e in self.enemies) else "gameplay"
@@ -2129,8 +2231,15 @@ class Game:
                     pygame.draw.ellipse(screen, (255, 218, 108, 185),
                                         (round(sx - 24), round(sy - 12), 48, 22), 2)
                 img = self.flash[name] if t.flash_t > 0 else frames[name]
-                screen.blit(img, (round(sx - 32), round(sy - 48)))
-                if t.kind == "trap":
+                if t.building:
+                    self._tile_highlight(t.x, t.y, (255, 196, 84, 34), (255, 196, 84, 190))
+                    ghost = img.copy()
+                    ghost.set_alpha(150)
+                    screen.blit(ghost, (round(sx - 32), round(sy - 48)))
+                    self._hp_bar(screen, sx, sy - 58, 40, t.build_progress, UI_AMBER)
+                else:
+                    screen.blit(img, (round(sx - 32), round(sy - 48)))
+                if t.kind == "trap" and not t.building:
                     self._draw_animated_fire(screen, sx, sy + 6, scale=0.45 + 0.1 * t.level,
                                              phase=(t.x * 1.7 + t.y * 2.3))
                 if t.hp < t.max_hp:

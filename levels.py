@@ -514,7 +514,11 @@ def default_save_path() -> str:
 
 def load_full_progress(path: str | None = None) -> dict:
     p = path or default_save_path()
-    data = {"stars": {}, "blitz": {}, "tech": set()}
+    data = {
+        "stars": {}, "blitz": {}, "tech": set(),
+        "achievements": set(),
+        "stats": {"kills": 0, "crystals_mined": 0, "towers_built": 0, "bosses_killed": 0},
+    }
     if not os.path.exists(p):
         return data
     try:
@@ -535,21 +539,38 @@ def load_full_progress(path: str | None = None) -> dict:
         tech_raw = raw.get("tech", [])
         if isinstance(tech_raw, list):
             data["tech"] = {str(tid) for tid in tech_raw}
+        ach_raw = raw.get("achievements", [])
+        if isinstance(ach_raw, list):
+            data["achievements"] = {str(aid) for aid in ach_raw}
+        stats_raw = raw.get("stats", {})
+        if isinstance(stats_raw, dict):
+            for k in data["stats"]:
+                data["stats"][k] = max(0, int(stats_raw.get(k, 0)))
         return data
     except Exception:
         return data
 
 
 def save_full_progress(stars_by_level: dict[int, int], blitz_records: dict | None = None,
-                       path: str | None = None, unlocked_tech: set[str] | None = None) -> None:
+                       path: str | None = None, unlocked_tech: set[str] | None = None,
+                       achievements: set[str] | None = None,
+                       stats: dict[str, int] | None = None) -> None:
     p = path or default_save_path()
-    if unlocked_tech is None:
-        unlocked_tech = load_full_progress(p)["tech"]
+    if unlocked_tech is None or achievements is None or stats is None:
+        existing = load_full_progress(p)
+        if unlocked_tech is None:
+            unlocked_tech = existing["tech"]
+        if achievements is None:
+            achievements = existing["achievements"]
+        if stats is None:
+            stats = existing["stats"]
     try:
         payload = {
             "stars": {str(k): int(v) for k, v in sorted(stars_by_level.items()) if v > 0},
             "blitz": blitz_records or {},
             "tech": sorted(unlocked_tech),
+            "achievements": sorted(achievements),
+            "stats": {k: int(v) for k, v in stats.items()},
         }
         with open(p, "w", encoding="utf-8") as fh:
             json.dump(payload, fh, indent=2)

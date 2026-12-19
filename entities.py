@@ -297,7 +297,7 @@ class Enemy:
 # Towers
 # ----------------------------------------------------------------------------
 class Tower:
-    def __init__(self, kind, x, y):
+    def __init__(self, kind, x, y, build_time=None):
         self.kind = kind
         self.defn = BUILD_DEFS[kind]
         self.x = int(x)
@@ -311,7 +311,20 @@ class Tower:
         self.buffed = False
         self.laser_target = None
         self.laser_ramp = 0.0
+        bt = float(self.defn.get("build_time", 0.0)) if build_time is None else float(build_time)
+        self.build_total = max(0.0, bt)
+        self.build_t = self.build_total
         self.alive = True
+
+    @property
+    def building(self):
+        return self.build_t > 0.0
+
+    @property
+    def build_progress(self):
+        if self.build_total <= 0.0:
+            return 1.0
+        return max(0.0, min(1.0, 1.0 - self.build_t / self.build_total))
 
     def stat(self, key):
         return self.defn[key][self.level - 1]
@@ -343,6 +356,12 @@ class Tower:
     def update(self, dt, game):
         if self.flash_t > 0:
             self.flash_t -= dt
+        if self.build_t > 0.0:
+            rate = (1.35 if game.has_tech("pro_aura") else AURA_RATE_MULT) if self.buffed else 1.0
+            self.build_t = max(0.0, self.build_t - dt * rate)
+            if self.build_t == 0.0:
+                game.on_tower_built_complete(self)
+            return
         if self.kind == "wall":
             return
         if self.cooldown > 0:

@@ -5,5 +5,10 @@
     "3": 3
   },
   "blitz": {},
-  "tech": []
+  "tech": [
+    "econ_deep_veins",
+    "econ_harvester",
+    "pro_boots",
+    "wpn_fletching"
+  ]
 }

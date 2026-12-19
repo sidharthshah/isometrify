@@ -23,6 +23,32 @@ from game import Game
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+def _make_app_icon(sheet):
+    """Build a crisp 128x128 ISOMETRIFY window/dock icon (island tile + crystal + glow)."""
+    size = 128
+    icon = pygame.Surface((size, size), pygame.SRCALPHA)
+    # rounded dark navy badge with cyan accent border
+    pygame.draw.rect(icon, (18, 24, 46), (4, 4, size - 8, size - 8), border_radius=26)
+    pygame.draw.rect(icon, (92, 186, 232), (4, 4, size - 8, size - 8), width=4, border_radius=26)
+    # isometric grass + sand bevel island block
+    cx, cy = size // 2, 84
+    pygame.draw.polygon(icon, (166, 134, 86), [(cx - 40, cy - 2), (cx, cy + 18), (cx, cy + 28), (cx - 40, cy + 8)])
+    pygame.draw.polygon(icon, (132, 104, 64), [(cx + 40, cy - 2), (cx, cy + 18), (cx, cy + 28), (cx + 40, cy + 8)])
+    pygame.draw.polygon(icon, (108, 192, 92), [(cx, cy - 22), (cx + 40, cy - 2), (cx, cy + 18), (cx - 40, cy - 2)])
+    # soft layered cyan glow halo
+    glow = pygame.Surface((size, size), pygame.SRCALPHA)
+    for rad, alpha in ((42, 14), (32, 22), (22, 30), (14, 38)):
+        pygame.draw.circle(glow, (102, 232, 255, alpha), (cx, 58), rad)
+    icon.blit(glow, (0, 0))
+    # crisp crystal node sprite (subsurface clears any top-edge margin pixel)
+    spr_name = "prop_crystal_4" if "prop_crystal_4" in sheet else "icon_crystal"
+    if spr_name in sheet:
+        raw = sheet[spr_name].subsurface((0, 6, 64, 58)).copy()
+        spr = pygame.transform.smoothscale(raw, (88, 80))
+        icon.blit(spr, spr.get_rect(center=(cx, 57)))
+    return icon
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=TITLE)
     parser.add_argument("--mode", choices=("campaign", "blitz"), default="campaign",
@@ -56,7 +82,10 @@ def main(argv=None):
     elif args.level is not None:
         game.start_run()
     try:
-        pygame.display.set_icon(pygame.transform.smoothscale(game.sheet["slime_green_1"], (64, 64)))
+        app_icon = _make_app_icon(game.sheet)
+        pygame.display.set_icon(pygame.transform.smoothscale(app_icon, (64, 64)))
+        if asset_dir:
+            pygame.image.save(app_icon, os.path.join(asset_dir, "app_icon.png"))
     except Exception:
         pass
 
