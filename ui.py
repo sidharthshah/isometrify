@@ -90,7 +90,16 @@ def render_text(s, size, color, bold=False, display=False):
     if img is None:
         if len(_TEXTS) > 1200:
             _TEXTS.clear()
-        img = font(size, bold, display=display).render(s, True, color)
+        if not display and size <= 44:
+            # Render at 2x and smoothscale down for crisp anti-aliased edges in fullscreen
+            hi = font(size * 2, bold, display=False).render(s, True, color)
+            w, h = hi.get_size()
+            if w > 1 and h > 1:
+                img = pygame.transform.smoothscale(hi, (max(1, (w + 1) // 2), max(1, (h + 1) // 2)))
+            else:
+                img = hi
+        else:
+            img = font(size, bold, display=display).render(s, True, color)
         _TEXTS[key] = img
     return img
 

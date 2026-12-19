@@ -59,6 +59,8 @@ def main(argv=None):
     parser.add_argument("--seed", type=int, default=None, help="world seed")
     parser.add_argument("--debug", action="store_true",
                         help="show FPS and performance debug overlay (toggle with F3)")
+    parser.add_argument("--windowed", action="store_true",
+                        help="start in windowed mode instead of fullscreen")
     parser.add_argument("--no-assets", action="store_true",
                         help="do not export assets/spritesheet*.png|json at boot")
     parser.add_argument("--use-png", action="store_true",
@@ -67,9 +69,11 @@ def main(argv=None):
                         help="use a custom 12x8 spritesheet image (any resolution) instead of the built-in atlas")
     args = parser.parse_args(argv)
 
+    os.environ.setdefault("SDL_RENDER_SCALE_QUALITY", "best")
     pygame.mixer.pre_init(44100, -16, 2, 512)
     pygame.init()
-    screen = pygame.display.set_mode((WIDTH, HEIGHT))
+    flags = 0 if args.windowed else (pygame.FULLSCREEN | pygame.SCALED)
+    screen = pygame.display.set_mode((WIDTH, HEIGHT), flags)
     pygame.display.set_caption(TITLE)
     clock = pygame.time.Clock()
 

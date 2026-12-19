@@ -763,6 +763,12 @@ class Game:
 
     def _key_down(self, k):
         st = self.state
+        if k == pygame.K_F11:
+            try:
+                pygame.display.toggle_fullscreen()
+            except Exception:
+                pass
+            return
         if k == pygame.K_F3:
             self.debug = not self.debug
             self.audio.play("ui_click", volume=0.6)
@@ -1842,6 +1848,14 @@ class Game:
         self.cam_y += (ty - self.cam_y) * k
 
     # ================================================================== music
+    def _is_intense_music(self):
+        if any(e.boss and e.alive for e in self.enemies):
+            return True
+        if self.mode == MODE_BLITZ:
+            return self.blitz_tier >= 4 or self.blitz_remaining <= 60.0
+        # Campaign: last 2 waves of the level or Endless mode
+        return self.endless or (self.waves_to_win > 0 and self.wave >= max(2, self.waves_to_win - 1))
+
     def _sync_music(self):
         st = self.state
         if st == "paused":
@@ -1849,8 +1863,11 @@ class Game:
             return
         if st in ("title", "level_select", "blitz_select", "tech_tree", "achievements"):
             want = "title"
+            gain = self.audio.MUSIC_GAIN
         elif st == "playing":
-            want = "boss" if any(e.boss and e.alive for e in self.enemies) else "gameplay"
+            intense = self._is_intense_music()
+            want = "boss" if intense else "gameplay"
+            gain = min(1.0, self.audio.MUSIC_GAIN * 1.15) if intense else self.audio.MUSIC_GAIN
         else:  # victory / gameover: let the jingle breathe
             if self.audio.current_track is not None:
                 self.audio.stop_music(450)
@@ -1858,7 +1875,7 @@ class Game:
         if want != self.audio.current_track:
             self.audio.play_music(want)
         else:
-            self.audio.set_music_volume(self.audio.MUSIC_GAIN)
+            self.audio.set_music_volume(gain)
 
     # ================================================================= update
     def update(self, dt):
