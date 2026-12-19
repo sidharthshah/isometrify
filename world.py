@@ -656,19 +656,19 @@ class World:
             return False
         # every crystal node must be mineable from somewhere the player can stand
         reach = self._player_reach()
-        for nd in self.nodes:
-            nx, ny = nd["x"] + 0.5, nd["y"] + 0.5
-            ok = False
-            for yy in range(max(0, nd["y"] - 3), min(n, nd["y"] + 4)):
-                for xx in range(max(0, nd["x"] - 3), min(n, nd["x"] + 4)):
-                    if reach[yy][xx] and math.hypot(xx + 0.5 - nx, yy + 0.5 - ny) <= MINE_RANGE - 0.15:
-                        ok = True
-                        break
-                if ok:
-                    break
-            if not ok:
-                return False
+        if not all(self._node_is_mineable(nd["x"], nd["y"], reach) for nd in self.nodes):
+            return False
         return True
+
+    def _node_is_mineable(self, x, y, reach):
+        """Return True if a crystal node at (x, y) can be mined from a reachable tile."""
+        n = self.size
+        nx, ny = x + 0.5, y + 0.5
+        for yy in range(max(0, y - 3), min(n, y + 4)):
+            for xx in range(max(0, x - 3), min(n, x + 4)):
+                if reach[yy][xx] and math.hypot(xx + 0.5 - nx, yy + 0.5 - ny) <= MINE_RANGE - 0.15:
+                    return True
+        return False
 
     # --------------------------------------------------------------- helpers
     @staticmethod
@@ -834,17 +834,7 @@ class World:
         rng.shuffle(cands)
         reach = self._player_reach()
         for (x, y) in cands:
-            # must be reachable by the player from an adjacent tile
-            nx, ny = x + 0.5, y + 0.5
-            ok = False
-            for yy in range(max(0, y - 2), min(n, y + 3)):
-                for xx in range(max(0, x - 2), min(n, x + 3)):
-                    if reach[yy][xx] and math.hypot(xx + 0.5 - nx, yy + 0.5 - ny) <= MINE_RANGE - 0.15:
-                        ok = True
-                        break
-                if ok:
-                    break
-            if not ok:
+            if not self._node_is_mineable(x, y, reach):
                 continue
             node = {
                 "kind": "node", "x": x, "y": y,

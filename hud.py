@@ -826,6 +826,34 @@ class HUD:
             draw_text(ov, value, (rect.right - 24, y), 18, UI_TEXT, anchor="topright", bold=True)
             y += 30
 
+    def _draw_display_title(self, ov, text, y, size, color, offset=(3, 4), shadow_col=(8, 10, 22)):
+        draw_text(ov, text, (WIDTH // 2 + offset[0], y + offset[1]), size, shadow_col,
+                  anchor="midtop", bold=True, display=True)
+        draw_text(ov, text, (WIDTH // 2, y), size, color,
+                  anchor="midtop", bold=True, display=True)
+
+    def _draw_btn(self, ov, rect, label, color="Grey", hover=False, ink=UI_TEXT,
+                  tint=None, size=19, sub=None, sub_col=None):
+        button_skin(ov, rect, color=color, hover=hover, tint=tint)
+        if sub is None:
+            draw_text(ov, label, (rect.centerx, rect.centery - 1), size, ink,
+                      anchor="center", bold=True)
+        else:
+            draw_text(ov, label, (rect.centerx, rect.centery - 9), size, ink,
+                      anchor="center", bold=True)
+            draw_text(ov, sub, (rect.centerx, rect.centery + 12), 13, sub_col or ink,
+                      anchor="center", bold=True)
+
+    def _draw_btn_row(self, ov, buttons, mouse, size=16):
+        for br, lbl, col_name, tint, ink in buttons:
+            self._draw_btn(ov, br, lbl, color=col_name, hover=br.collidepoint(mouse),
+                           ink=ink, tint=tint, size=size)
+
+    def _draw_stars(self, ov, cx, cy, filled_count, count=3, r_outer=10, spacing=28):
+        half = (count - 1) / 2.0
+        for s in range(count):
+            self._draw_star(ov, cx + (s - half) * spacing, cy, r_outer, filled=(s < filled_count))
+
     def _draw_star(self, ov, cx, cy, r_outer, filled=True):
         pts = []
         r_inner = r_outer * 0.45
@@ -844,8 +872,7 @@ class HUD:
         pygame.draw.rect(ov, (8, 10, 22, 188), (0, 0, WIDTH, HEIGHT))
         total_stars = sum(g.progress.values())
         max_stars = len(LEVELS) * 3
-        draw_text(ov, "CAMPAIGN", (WIDTH // 2 + 3, 36 + 4), 68, (8, 10, 22), anchor="midtop", bold=True, display=True)
-        draw_text(ov, "CAMPAIGN", (WIDTH // 2, 36), 68, UI_AMBER, anchor="midtop", bold=True, display=True)
+        self._draw_display_title(ov, "CAMPAIGN", 36, 68, UI_AMBER)
         draw_text(ov, "24 levels across Easy, Medium & Hard   ·   Stars: %d / %d" % (total_stars, max_stars),
                   (WIDTH // 2, 104), 19, (200, 214, 242), anchor="midtop")
 
@@ -891,8 +918,7 @@ class HUD:
             draw_text(ov, "LVL %02d" % lv.id, (badge.centerx, badge.centery - 1), 15,
                       dmeta["color"], anchor="center", bold=True)
             # 3 stars
-            for s in range(3):
-                self._draw_star(ov, rect.right - 20 - (2 - s) * 20, rect.y + 23, 8, filled=(s < stars))
+            self._draw_stars(ov, rect.right - 40, rect.y + 23, stars, count=3, r_outer=8, spacing=20)
 
             # name & terrain tag
             draw_text(ov, lv.name, (rect.x + 14, rect.y + 46), 21, UI_TEXT, bold=True)
@@ -935,23 +961,17 @@ class HUD:
         draw_text(ov, stats, (dr.x + 22, dr.y + 84), 15, UI_MUTED)
 
         # action buttons
-        play_hover = self.ls_play_btn.collidepoint(g.mouse)
-        button_skin(ov, self.ls_play_btn, color="Green", hover=play_hover)
-        draw_text(ov, "PLAY LEVEL", (self.ls_play_btn.centerx, self.ls_play_btn.centery - 1),
-                  22, (16, 24, 38), anchor="center", bold=True)
-
-        back_hover = self.ls_back_btn.collidepoint(g.mouse)
-        button_skin(ov, self.ls_back_btn, color="Grey", hover=back_hover, tint=(78, 92, 130))
-        draw_text(ov, "BACK", (self.ls_back_btn.centerx, self.ls_back_btn.centery - 1),
-                  20, UI_TEXT, anchor="center", bold=True)
+        self._draw_btn(ov, self.ls_play_btn, "PLAY LEVEL", color="Green",
+                       hover=self.ls_play_btn.collidepoint(g.mouse), ink=(16, 24, 38), size=22)
+        self._draw_btn(ov, self.ls_back_btn, "BACK", color="Grey",
+                       hover=self.ls_back_btn.collidepoint(g.mouse), tint=(78, 92, 130), size=20)
 
         draw_text(ov, "TAB / Q / E: difficulty   ·   ARROWS / WASD: select   ·   ENTER: play   ·   ESC: title",
                   (WIDTH // 2, 734), 17, (164, 178, 214), anchor="midtop")
 
     def _draw_blitz_select(self, ov, g, frames):
         pygame.draw.rect(ov, (8, 10, 22, 188), (0, 0, WIDTH, HEIGHT))
-        draw_text(ov, "BLITZ MODE", (WIDTH // 2 + 3, 52 + 4), 76, (8, 10, 22), anchor="midtop", bold=True, display=True)
-        draw_text(ov, "BLITZ MODE", (WIDTH // 2, 52), 76, UI_CYAN, anchor="midtop", bold=True, display=True)
+        self._draw_display_title(ov, "BLITZ MODE", 52, 76, UI_CYAN)
         draw_text(ov, "Survive the countdown against non-stop escalating slimes",
                   (WIDTH // 2, 134), 21, (200, 214, 242), anchor="midtop")
 
@@ -981,8 +1001,7 @@ class HUD:
             draw_text(ov, _fmt_clock(bp.duration), (rect.centerx, rect.y + 62), 54, UI_TEXT,
                       anchor="midtop", bold=True, display=True)
 
-            for s in range(3):
-                self._draw_star(ov, rect.centerx + (s - 1) * 28, rect.y + 132, 10, filled=(s < stars))
+            self._draw_stars(ov, rect.centerx, rect.y + 132, stars, count=3, r_outer=10, spacing=28)
 
             if cleared:
                 status_txt, status_col = "CLEARED!", UI_GREEN
@@ -1006,15 +1025,10 @@ class HUD:
         sel_bp = BLITZ_PRESETS[g.blitz_diff]
         draw_text(ov, sel_bp.desc, (WIDTH // 2, 520), 19, (214, 224, 246), anchor="midtop")
 
-        play_hover = self.bz_play_btn.collidepoint(g.mouse)
-        button_skin(ov, self.bz_play_btn, color="Green", hover=play_hover)
-        draw_text(ov, "START BLITZ", (self.bz_play_btn.centerx, self.bz_play_btn.centery - 1),
-                  22, (16, 24, 38), anchor="center", bold=True)
-
-        back_hover = self.bz_back_btn.collidepoint(g.mouse)
-        button_skin(ov, self.bz_back_btn, color="Grey", hover=back_hover, tint=(78, 92, 130))
-        draw_text(ov, "BACK", (self.bz_back_btn.centerx, self.bz_back_btn.centery - 1),
-                  20, UI_TEXT, anchor="center", bold=True)
+        self._draw_btn(ov, self.bz_play_btn, "START BLITZ", color="Green",
+                       hover=self.bz_play_btn.collidepoint(g.mouse), ink=(16, 24, 38), size=22)
+        self._draw_btn(ov, self.bz_back_btn, "BACK", color="Grey",
+                       hover=self.bz_back_btn.collidepoint(g.mouse), tint=(78, 92, 130), size=20)
 
         draw_text(ov, "LEFT / RIGHT: difficulty   ·   ENTER: start   ·   ESC: title",
                   (WIDTH // 2, 668), 17, (164, 178, 214), anchor="midtop")
@@ -1023,8 +1037,7 @@ class HUD:
         pygame.draw.rect(ov, (8, 10, 22, 196), (0, 0, WIDTH, HEIGHT))
         tp_total = total_tp_earned(g.progress, g.blitz_progress)
         tp_avail = g.available_tp()
-        draw_text(ov, "TECH TREE", (WIDTH // 2 + 3, 30 + 4), 68, (8, 10, 22), anchor="midtop", bold=True, display=True)
-        draw_text(ov, "TECH TREE", (WIDTH // 2, 30), 68, UI_AMBER, anchor="midtop", bold=True, display=True)
+        self._draw_display_title(ov, "TECH TREE", 30, 68, UI_AMBER)
         draw_text(ov, "Available: %d TP   ·   Total Earned: %d TP   ·   Unlocked: %d / %d"
                   % (tp_avail, tp_total, len(g.unlocked_tech), len(TECH_NODES)),
                   (WIDTH // 2, 98), 19, (204, 218, 246), anchor="midtop")
@@ -1104,24 +1117,16 @@ class HUD:
         draw_text(ov, "Status: %s" % status_lbl, (dr.x + 22, dr.y + 76), 14, status_col, bold=True)
 
         if unlocked:
-            button_skin(ov, self.tech_unlock_btn, color="Grey", hover=False, tint=(52, 62, 94))
-            draw_text(ov, "UNLOCKED", (self.tech_unlock_btn.centerx, self.tech_unlock_btn.centery - 1),
-                      19, UI_GREEN, anchor="center", bold=True)
+            self._draw_btn(ov, self.tech_unlock_btn, "UNLOCKED", color="Grey", tint=(52, 62, 94), ink=UI_GREEN)
         elif ready:
-            button_skin(ov, self.tech_unlock_btn, color="Green", hover=self.tech_unlock_btn.collidepoint(g.mouse))
-            draw_text(ov, "UNLOCK (%d TP)" % sel.cost,
-                      (self.tech_unlock_btn.centerx, self.tech_unlock_btn.centery - 1),
-                      19, (16, 24, 38), anchor="center", bold=True)
+            self._draw_btn(ov, self.tech_unlock_btn, "UNLOCK (%d TP)" % sel.cost, color="Green",
+                           hover=self.tech_unlock_btn.collidepoint(g.mouse), ink=(16, 24, 38))
         else:
-            button_skin(ov, self.tech_unlock_btn, color="Grey", hover=False, tint=(52, 62, 94))
-            draw_text(ov, "LOCKED (%d TP)" % sel.cost,
-                      (self.tech_unlock_btn.centerx, self.tech_unlock_btn.centery - 1),
-                      18, (172, 184, 214), anchor="center", bold=True)
+            self._draw_btn(ov, self.tech_unlock_btn, "LOCKED (%d TP)" % sel.cost, color="Grey",
+                           tint=(52, 62, 94), ink=(172, 184, 214), size=18)
 
-        button_skin(ov, self.tech_back_btn, color="Grey", hover=self.tech_back_btn.collidepoint(g.mouse),
-                    tint=(78, 92, 130))
-        draw_text(ov, "BACK", (self.tech_back_btn.centerx, self.tech_back_btn.centery - 1),
-                  19, UI_TEXT, anchor="center", bold=True)
+        self._draw_btn(ov, self.tech_back_btn, "BACK", color="Grey",
+                       hover=self.tech_back_btn.collidepoint(g.mouse), tint=(78, 92, 130))
 
         draw_text(ov, "ARROWS / WASD: navigate   ·   ENTER: unlock   ·   ESC / T: back",
                   (WIDTH // 2, 740), 17, (164, 178, 214), anchor="midtop")
@@ -1130,8 +1135,7 @@ class HUD:
         state = g.state
         if state == "title":
             pygame.draw.rect(ov, (9, 11, 22, 130), (0, 0, WIDTH, HEIGHT))
-            draw_text(ov, "ISOMETRIFY", (WIDTH // 2 + 5, 86 + 6), 136, (10, 12, 26), anchor="midtop", bold=True, display=True)
-            draw_text(ov, "ISOMETRIFY", (WIDTH // 2, 86), 136, UI_AMBER, anchor="midtop", bold=True, display=True)
+            self._draw_display_title(ov, "ISOMETRIFY", 86, 136, UI_AMBER, offset=(5, 6), shadow_col=(10, 12, 26))
             draw_text(ov, "C R Y S T A L   D E F E N S E", (WIDTH // 2, 204), 30, UI_CYAN,
                       anchor="midtop", bold=True, display=True)
             draw_text(ov, "Campaign (24 Levels)  ·  Blitz (Timed Survival)", (WIDTH // 2, 240), 22,
@@ -1159,23 +1163,15 @@ class HUD:
             c_btn = self.title_btn_campaign
             b_btn = self.title_btn_blitz
             t_btn = self.title_btn_tech
-            button_skin(ov, c_btn, color="Green", hover=c_btn.collidepoint(g.mouse))
-            draw_text(ov, "CAMPAIGN (ENTER)", (c_btn.centerx, c_btn.centery - 9), 19, (16, 24, 38),
-                      anchor="center", bold=True)
-            draw_text(ov, "24 Levels", (c_btn.centerx, c_btn.centery + 12), 13, (28, 56, 36),
-                      anchor="center", bold=True)
-
-            button_skin(ov, b_btn, color="Yellow", hover=b_btn.collidepoint(g.mouse))
-            draw_text(ov, "BLITZ (B)", (b_btn.centerx, b_btn.centery - 9), 19, (16, 24, 38),
-                      anchor="center", bold=True)
-            draw_text(ov, "Timed Survival", (b_btn.centerx, b_btn.centery + 12), 13, (74, 52, 16),
-                      anchor="center", bold=True)
-
-            button_skin(ov, t_btn, color="Blue", hover=t_btn.collidepoint(g.mouse))
-            draw_text(ov, "TECH TREE (T)", (t_btn.centerx, t_btn.centery - 9), 19, UI_TEXT,
-                      anchor="center", bold=True)
-            draw_text(ov, "%d TP Available" % tp_avail, (t_btn.centerx, t_btn.centery + 12), 13, (206, 232, 255),
-                      anchor="center", bold=True)
+            self._draw_btn(ov, c_btn, "CAMPAIGN (ENTER)", color="Green",
+                           hover=c_btn.collidepoint(g.mouse), ink=(16, 24, 38),
+                           sub="24 Levels", sub_col=(28, 56, 36))
+            self._draw_btn(ov, b_btn, "BLITZ (B)", color="Yellow",
+                           hover=b_btn.collidepoint(g.mouse), ink=(16, 24, 38),
+                           sub="Timed Survival", sub_col=(74, 52, 16))
+            self._draw_btn(ov, t_btn, "TECH TREE (T)", color="Blue",
+                           hover=t_btn.collidepoint(g.mouse), ink=UI_TEXT,
+                           sub="%d TP Available" % tp_avail, sub_col=(206, 232, 255))
 
             draw_text(ov, "Icons · FX · UI · font: Kenney (kenney.nl, CC0)   ·   atlas: assets/spritesheet_annotated.png",
                       (WIDTH // 2, 752), 17, (150, 164, 198), anchor="midtop")
@@ -1219,9 +1215,7 @@ class HUD:
                 (self.pause_btn_mode, mode_lbl, "Blue", None, UI_TEXT),
                 (self.pause_btn_menu, "MAIN MENU (Q)", "Grey", (78, 92, 130), UI_TEXT),
             ]
-            for br, lbl, col_name, tint, ink in pbtns:
-                button_skin(ov, br, color=col_name, hover=br.collidepoint(g.mouse), tint=tint)
-                draw_text(ov, lbl, (br.centerx, br.centery - 1), 16, ink, anchor="center", bold=True)
+            self._draw_btn_row(ov, pbtns, g.mouse)
 
         elif state in ("victory", "gameover"):
             won = state == "victory"
@@ -1238,12 +1232,10 @@ class HUD:
                     sub = "%s (%s) — survived %s of %s." % (
                         g.blitz_preset.name, dmeta["label"],
                         _fmt_clock(g.blitz_elapsed), _fmt_clock(g.blitz_preset.duration))
-                draw_text(ov, title, (WIDTH // 2 + 4, 96 + 5), 92, (8, 10, 20), anchor="midtop", bold=True, display=True)
-                draw_text(ov, title, (WIDTH // 2, 96), 92, col, anchor="midtop", bold=True, display=True)
+                self._draw_display_title(ov, title, 96, 92, col, offset=(4, 5))
                 draw_text(ov, sub, (WIDTH // 2, 192), 23, (214, 224, 246), anchor="midtop")
                 if won:
-                    for s in range(3):
-                        self._draw_star(ov, WIDTH // 2 + (s - 1) * 56, 234, 20, filled=(s < g.last_stars))
+                    self._draw_stars(ov, WIDTH // 2, 234, g.last_stars, count=3, r_outer=20, spacing=56)
                 rect = pygame.Rect(WIDTH // 2 - 250, 294, 500, 218)
                 rows = [
                     ("Time survived", _fmt_clock(g.blitz_elapsed)),
@@ -1263,9 +1255,7 @@ class HUD:
                         (self.end_btn_levels, "BLITZ (L)", "Grey", (78, 92, 130), UI_TEXT),
                         (self.end_btn_retry, "TITLE (ESC)", "Yellow", None, (16, 24, 38)),
                     ]
-                    for br, lbl, col_name, tint, ink in btns:
-                        button_skin(ov, br, color=col_name, hover=br.collidepoint(g.mouse), tint=tint)
-                        draw_text(ov, lbl, (br.centerx, br.centery - 1), 16, ink, anchor="center", bold=True)
+                    self._draw_btn_row(ov, btns, g.mouse)
                 else:
                     blink = int(170 + 85 * abs(math.sin(self.time * 2.6)))
                     draw_text(ov, "ENTER / R: retry blitz   ·   L: blitz menu   ·   ESC: main menu",
@@ -1282,13 +1272,11 @@ class HUD:
                 pygame.draw.rect(ov, (22, 8, 14, 176), (0, 0, WIDTH, HEIGHT))
                 title, col = "THE CAMP FELL", UI_RED
                 sub = "%s (%s) fell on wave %d of %d." % (lv.name, dmeta["label"], max(1, g.wave), g.waves_to_win)
-            draw_text(ov, title, (WIDTH // 2 + 4, 96 + 5), 92, (8, 10, 20), anchor="midtop", bold=True, display=True)
-            draw_text(ov, title, (WIDTH // 2, 96), 92, col, anchor="midtop", bold=True, display=True)
+            self._draw_display_title(ov, title, 96, 92, col, offset=(4, 5))
             draw_text(ov, sub, (WIDTH // 2, 192), 23, (214, 224, 246), anchor="midtop")
 
             if won:
-                for s in range(3):
-                    self._draw_star(ov, WIDTH // 2 + (s - 1) * 56, 244, 22, filled=(s < g.last_stars))
+                self._draw_stars(ov, WIDTH // 2, 244, g.last_stars, count=3, r_outer=22, spacing=56)
 
             rect = pygame.Rect(WIDTH // 2 - 250, 286, 500, 218)
             mins, secs = divmod(int(g.play_time), 60)
@@ -1319,9 +1307,7 @@ class HUD:
                         (self.end_btn_levels, "CAMPAIGN (L)", "Grey", (78, 92, 130), UI_TEXT),
                         (self.end_btn_retry, "RETRY (R)", "Yellow", None, (16, 24, 38)),
                     ]
-                for br, lbl, col_name, tint, ink in btns:
-                    button_skin(ov, br, color=col_name, hover=br.collidepoint(g.mouse), tint=tint)
-                    draw_text(ov, lbl, (br.centerx, br.centery - 1), 16, ink, anchor="center", bold=True)
+                self._draw_btn_row(ov, btns, g.mouse)
             else:
                 blink = int(170 + 85 * abs(math.sin(self.time * 2.6)))
                 draw_text(ov, "ENTER / R: retry level   ·   L: campaign   ·   ESC: main menu",

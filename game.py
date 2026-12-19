@@ -363,6 +363,45 @@ class Game:
         nodes = nodes_for_branch(branch)
         return nodes[max(0, min(self.tech_tier_idx, len(nodes) - 1))]
 
+    def _clear_input(self):
+        self.keys.clear()
+        self.mouse_held = False
+        self.space_held = False
+
+    def _open_mode_menu(self):
+        if self.mode == MODE_BLITZ:
+            self.open_blitz_select()
+        else:
+            self.open_level_select()
+
+    def _move_input(self):
+        mx = my = 0.0
+        keys = self.keys
+        if any(k in keys for k in KEY_A_LEFT):
+            mx -= 1.0
+            my += 1.0
+        if any(k in keys for k in KEY_D_RIGHT):
+            mx += 1.0
+            my -= 1.0
+        if any(k in keys for k in KEY_W_UP):
+            mx -= 1.0
+            my -= 1.0
+        if any(k in keys for k in KEY_S_DOWN):
+            mx += 1.0
+            my += 1.0
+        return mx, my
+
+    def _spawn_mini_cluster(self, x, y, count, radius=0.4):
+        for i in range(count):
+            ang = (math.tau * i / max(1, count)) + self.rng.uniform(-0.4, 0.4)
+            mx = x + math.cos(ang) * radius
+            my = y + math.sin(ang) * radius
+            if not (self.world.in_bounds(int(mx), int(my)) and not self.world.solid[int(my)][int(mx)]):
+                mx, my = x, y
+            self.enemies.append(Enemy("mini", mx, my, self.wave_hp_mult,
+                                      phase=self.rng.uniform(0.0, 4.0),
+                                      speed_mult=self.enemy_speed_mult))
+
     def open_tech_tree(self, return_state=None):
         self.audio.play("ui_switch")
         if return_state is not None:
@@ -370,9 +409,7 @@ class Game:
         elif self.state in ("title", "level_select", "blitz_select"):
             self.tech_return_state = self.state
         self.state = "tech_tree"
-        self.keys.clear()
-        self.mouse_held = False
-        self.space_held = False
+        self._clear_input()
 
     def unlock_tech(self, tech_id: str) -> bool:
         ok, reason = can_unlock_tech(tech_id, self.unlocked_tech, self.available_tp())
@@ -416,17 +453,13 @@ class Game:
             except ValueError:
                 self.select_idx = 0
         self.state = "level_select"
-        self.keys.clear()
-        self.mouse_held = False
-        self.space_held = False
+        self._clear_input()
 
     def go_to_main_menu(self):
         self.audio.play("ui_switch")
         self.selected_tower = None
         self.player.mining = False
-        self.keys.clear()
-        self.mouse_held = False
-        self.space_held = False
+        self._clear_input()
         self.state = "title"
         self.snap_camera()
 
@@ -435,9 +468,7 @@ class Game:
         if difficulty is not None and difficulty in BLITZ_PRESETS:
             self.blitz_diff = difficulty
         self.state = "blitz_select"
-        self.keys.clear()
-        self.mouse_held = False
-        self.space_held = False
+        self._clear_input()
 
     def start_level(self, level_id):
         self.mode = MODE_CAMPAIGN
@@ -445,9 +476,7 @@ class Game:
         self.select_diff = lv.difficulty
         self.select_idx = levels_for_difficulty(lv.difficulty).index(lv)
         self.new_game(keep_state=True, level=lv)
-        self.keys.clear()
-        self.mouse_held = False
-        self.space_held = False
+        self._clear_input()
         self.start_run()
 
     def start_blitz(self, difficulty=None, seed=None):
@@ -456,9 +485,7 @@ class Game:
             self.blitz_diff = difficulty
         self.blitz_preset = BLITZ_PRESETS[self.blitz_diff]
         self.new_game(seed=seed, keep_state=True)
-        self.keys.clear()
-        self.mouse_held = False
-        self.space_held = False
+        self._clear_input()
         self.start_run()
 
     def _record_blitz_result(self, cleared):
@@ -604,9 +631,7 @@ class Game:
         self.hud.reset()
         if not keep_state:
             self.state = "playing"
-            self.keys.clear()
-            self.mouse_held = False
-            self.space_held = False
+            self._clear_input()
         self.snap_camera()
 
     def start_run(self):
@@ -759,10 +784,7 @@ class Game:
                 self.audio.play("ui_switch")
                 self.new_game()
             elif k == pygame.K_l:
-                if self.mode == MODE_BLITZ:
-                    self.open_blitz_select()
-                else:
-                    self.open_level_select()
+                self._open_mode_menu()
             elif k == pygame.K_q:
                 self.go_to_main_menu()
             return
@@ -800,10 +822,7 @@ class Game:
                 self.audio.play("ui_click")
                 self.new_game()
             elif k == pygame.K_l:
-                if self.mode == MODE_BLITZ:
-                    self.open_blitz_select()
-                else:
-                    self.open_level_select()
+                self._open_mode_menu()
             elif k == pygame.K_ESCAPE:
                 self.audio.play("ui_switch")
                 self.new_game(keep_state=True)
@@ -927,10 +946,7 @@ class Game:
             if self.hud.pause_btn_menu.collidepoint(pos):
                 self.go_to_main_menu()
             elif self.hud.pause_btn_mode.collidepoint(pos):
-                if self.mode == MODE_BLITZ:
-                    self.open_blitz_select()
-                else:
-                    self.open_level_select()
+                self._open_mode_menu()
             elif self.hud.pause_btn_restart.collidepoint(pos):
                 self.audio.play("ui_switch")
                 self.new_game()
@@ -970,10 +986,7 @@ class Game:
             return
         if st == "gameover":
             if self.hud.end_btn_levels.collidepoint(pos):
-                if self.mode == MODE_BLITZ:
-                    self.open_blitz_select()
-                else:
-                    self.open_level_select()
+                self._open_mode_menu()
             else:
                 self.audio.play("ui_click")
                 self.new_game()
@@ -1203,20 +1216,7 @@ class Game:
     def try_dash(self):
         if self.state != "playing":
             return False
-        mx = my = 0.0
-        keys = self.keys
-        if any(k in keys for k in KEY_A_LEFT):
-            mx -= 1.0
-            my += 1.0
-        if any(k in keys for k in KEY_D_RIGHT):
-            mx += 1.0
-            my -= 1.0
-        if any(k in keys for k in KEY_W_UP):
-            mx -= 1.0
-            my -= 1.0
-        if any(k in keys for k in KEY_S_DOWN):
-            mx += 1.0
-            my += 1.0
+        mx, my = self._move_input()
         cd_mult = 0.75 if self.has_tech("pro_boots") else 1.0
         if self.player.start_dash(mx, my, cd_mult=cd_mult):
             self.audio.play("ui_switch", volume=0.75)
@@ -1501,15 +1501,7 @@ class Game:
 
     def overlord_summon(self, boss):
         self.audio.play("spawn", volume=0.7)
-        for i in range(2):
-            ang = math.tau * i / 2.0 + self.rng.uniform(-0.5, 0.5)
-            mx = boss.x + math.cos(ang) * 0.65
-            my = boss.y + math.sin(ang) * 0.65
-            if not (self.world.in_bounds(int(mx), int(my)) and not self.world.solid[int(my)][int(mx)]):
-                mx, my = boss.x, boss.y
-            m = Enemy("mini", mx, my, self.wave_hp_mult, phase=self.rng.uniform(0.0, 4.0),
-                      speed_mult=self.enemy_speed_mult)
-            self.enemies.append(m)
+        self._spawn_mini_cluster(boss.x, boss.y, 2, radius=0.65)
         self.burst(boss.x, boss.y, (255, 118, 198), 10, speed=50, size=2.5, life=0.4, y_off=-18)
 
     def spawn_mortar(self, tower, target):
@@ -1658,15 +1650,7 @@ class Game:
             self.shake(9.0, 0.5)
         split_n = enemy.defn.get("split_count", 0)
         if split_n > 0:
-            for i in range(split_n):
-                ang = (math.tau * i / split_n) + self.rng.uniform(-0.4, 0.4)
-                mx = enemy.x + math.cos(ang) * 0.28
-                my = enemy.y + math.sin(ang) * 0.28
-                if not (self.world.in_bounds(int(mx), int(my)) and not self.world.solid[int(my)][int(mx)]):
-                    mx, my = enemy.x, enemy.y
-                mini = Enemy("mini", mx, my, self.wave_hp_mult, phase=self.rng.uniform(0.0, 4.0),
-                             speed_mult=self.enemy_speed_mult)
-                self.enemies.append(mini)
+            self._spawn_mini_cluster(enemy.x, enemy.y, split_n, radius=0.28)
 
     # ============================================================= fx helpers
     def add_float(self, wx, wy, text, color=UI_TEXT, size=18, bold=False, life=0.95,
@@ -1794,20 +1778,7 @@ class Game:
         self.hover_tile = self.tile_under_mouse()
 
         # 1) movement
-        mx = my = 0.0
-        keys = self.keys
-        if any(k in keys for k in KEY_A_LEFT):
-            mx -= 1.0
-            my += 1.0
-        if any(k in keys for k in KEY_D_RIGHT):
-            mx += 1.0
-            my -= 1.0
-        if any(k in keys for k in KEY_W_UP):
-            mx -= 1.0
-            my -= 1.0
-        if any(k in keys for k in KEY_S_DOWN):
-            mx += 1.0
-            my += 1.0
+        mx, my = self._move_input()
         self.player.update(self, mx, my, dt)
         if self.player.moving:
             self.step_t += dt
