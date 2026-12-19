@@ -1,0 +1,864 @@
+{
+  "meta": {
+    "cell": 64,
+    "cols": 12,
+    "rows": 5,
+    "anchors": {
+      "upright": [
+        32,
+        48
+      ],
+      "centre": [
+        32,
+        32
+      ]
+    }
+  },
+  "frames": {
+    "bld_tesla_1": {
+      "row": 0,
+      "col": 0,
+      "rect": [
+        0,
+        0,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "building"
+    },
+    "bld_tesla_2": {
+      "row": 0,
+      "col": 1,
+      "rect": [
+        64,
+        0,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "building"
+    },
+    "bld_tesla_3": {
+      "row": 0,
+      "col": 2,
+      "rect": [
+        128,
+        0,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "building"
+    },
+    "bld_harvester_1": {
+      "row": 0,
+      "col": 3,
+      "rect": [
+        192,
+        0,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "building"
+    },
+    "bld_harvester_2": {
+      "row": 0,
+      "col": 4,
+      "rect": [
+        256,
+        0,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "building"
+    },
+    "bld_harvester_3": {
+      "row": 0,
+      "col": 5,
+      "rect": [
+        320,
+        0,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "building"
+    },
+    "bld_wall_1": {
+      "row": 0,
+      "col": 6,
+      "rect": [
+        384,
+        0,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "building"
+    },
+    "bld_wall_2": {
+      "row": 0,
+      "col": 7,
+      "rect": [
+        448,
+        0,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "building"
+    },
+    "bld_wall_3": {
+      "row": 0,
+      "col": 8,
+      "rect": [
+        512,
+        0,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "building"
+    },
+    "bld_laser_1": {
+      "row": 0,
+      "col": 9,
+      "rect": [
+        576,
+        0,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "building"
+    },
+    "bld_laser_2": {
+      "row": 0,
+      "col": 10,
+      "rect": [
+        640,
+        0,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "building"
+    },
+    "bld_laser_3": {
+      "row": 0,
+      "col": 11,
+      "rect": [
+        704,
+        0,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "building"
+    },
+    "bld_trap_1": {
+      "row": 1,
+      "col": 0,
+      "rect": [
+        0,
+        64,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "building"
+    },
+    "bld_trap_2": {
+      "row": 1,
+      "col": 1,
+      "rect": [
+        64,
+        64,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "building"
+    },
+    "bld_trap_3": {
+      "row": 1,
+      "col": 2,
+      "rect": [
+        128,
+        64,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "building"
+    },
+    "icon_tesla": {
+      "row": 1,
+      "col": 3,
+      "rect": [
+        192,
+        64,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        32
+      ],
+      "category": "icon"
+    },
+    "icon_harvester": {
+      "row": 1,
+      "col": 4,
+      "rect": [
+        256,
+        64,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        32
+      ],
+      "category": "icon"
+    },
+    "icon_wall": {
+      "row": 1,
+      "col": 5,
+      "rect": [
+        320,
+        64,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        32
+      ],
+      "category": "icon"
+    },
+    "icon_laser": {
+      "row": 1,
+      "col": 6,
+      "rect": [
+        384,
+        64,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        32
+      ],
+      "category": "icon"
+    },
+    "icon_trap": {
+      "row": 1,
+      "col": 7,
+      "rect": [
+        448,
+        64,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        32
+      ],
+      "category": "icon"
+    },
+    "icon_essence": {
+      "row": 1,
+      "col": 8,
+      "rect": [
+        512,
+        64,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        32
+      ],
+      "category": "icon"
+    },
+    "slime_healer_0": {
+      "row": 2,
+      "col": 0,
+      "rect": [
+        0,
+        128,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_healer_1": {
+      "row": 2,
+      "col": 1,
+      "rect": [
+        64,
+        128,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_healer_2": {
+      "row": 2,
+      "col": 2,
+      "rect": [
+        128,
+        128,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_healer_3": {
+      "row": 2,
+      "col": 3,
+      "rect": [
+        192,
+        128,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_armored_0": {
+      "row": 2,
+      "col": 4,
+      "rect": [
+        256,
+        128,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_armored_1": {
+      "row": 2,
+      "col": 5,
+      "rect": [
+        320,
+        128,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_armored_2": {
+      "row": 2,
+      "col": 6,
+      "rect": [
+        384,
+        128,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_armored_3": {
+      "row": 2,
+      "col": 7,
+      "rect": [
+        448,
+        128,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_splitter_0": {
+      "row": 2,
+      "col": 8,
+      "rect": [
+        512,
+        128,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_splitter_1": {
+      "row": 2,
+      "col": 9,
+      "rect": [
+        576,
+        128,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_splitter_2": {
+      "row": 2,
+      "col": 10,
+      "rect": [
+        640,
+        128,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_splitter_3": {
+      "row": 2,
+      "col": 11,
+      "rect": [
+        704,
+        128,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_mini_0": {
+      "row": 3,
+      "col": 0,
+      "rect": [
+        0,
+        192,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_mini_1": {
+      "row": 3,
+      "col": 1,
+      "rect": [
+        64,
+        192,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_mini_2": {
+      "row": 3,
+      "col": 2,
+      "rect": [
+        128,
+        192,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_mini_3": {
+      "row": 3,
+      "col": 3,
+      "rect": [
+        192,
+        192,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_shield_0": {
+      "row": 3,
+      "col": 4,
+      "rect": [
+        256,
+        192,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_shield_1": {
+      "row": 3,
+      "col": 5,
+      "rect": [
+        320,
+        192,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_shield_2": {
+      "row": 3,
+      "col": 6,
+      "rect": [
+        384,
+        192,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_shield_3": {
+      "row": 3,
+      "col": 7,
+      "rect": [
+        448,
+        192,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_warden_0": {
+      "row": 3,
+      "col": 8,
+      "rect": [
+        512,
+        192,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_warden_1": {
+      "row": 3,
+      "col": 9,
+      "rect": [
+        576,
+        192,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_warden_2": {
+      "row": 3,
+      "col": 10,
+      "rect": [
+        640,
+        192,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_warden_3": {
+      "row": 3,
+      "col": 11,
+      "rect": [
+        704,
+        192,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_bomber_0": {
+      "row": 4,
+      "col": 0,
+      "rect": [
+        0,
+        256,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_bomber_1": {
+      "row": 4,
+      "col": 1,
+      "rect": [
+        64,
+        256,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_bomber_2": {
+      "row": 4,
+      "col": 2,
+      "rect": [
+        128,
+        256,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_bomber_3": {
+      "row": 4,
+      "col": 3,
+      "rect": [
+        192,
+        256,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_overlord_0": {
+      "row": 4,
+      "col": 4,
+      "rect": [
+        256,
+        256,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_overlord_1": {
+      "row": 4,
+      "col": 5,
+      "rect": [
+        320,
+        256,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_overlord_2": {
+      "row": 4,
+      "col": 6,
+      "rect": [
+        384,
+        256,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    },
+    "slime_overlord_3": {
+      "row": 4,
+      "col": 7,
+      "rect": [
+        448,
+        256,
+        64,
+        64
+      ],
+      "anchor": [
+        32,
+        48
+      ],
+      "category": "enemy"
+    }
+  },
+  "animations": {
+    "slime_healer": [
+      "slime_healer_0",
+      "slime_healer_1",
+      "slime_healer_2",
+      "slime_healer_3"
+    ],
+    "slime_armored": [
+      "slime_armored_0",
+      "slime_armored_1",
+      "slime_armored_2",
+      "slime_armored_3"
+    ],
+    "slime_splitter": [
+      "slime_splitter_0",
+      "slime_splitter_1",
+      "slime_splitter_2",
+      "slime_splitter_3"
+    ],
+    "slime_mini": [
+      "slime_mini_0",
+      "slime_mini_1",
+      "slime_mini_2",
+      "slime_mini_3"
+    ],
+    "slime_shield": [
+      "slime_shield_0",
+      "slime_shield_1",
+      "slime_shield_2",
+      "slime_shield_3"
+    ],
+    "slime_warden": [
+      "slime_warden_0",
+      "slime_warden_1",
+      "slime_warden_2",
+      "slime_warden_3"
+    ],
+    "slime_bomber": [
+      "slime_bomber_0",
+      "slime_bomber_1",
+      "slime_bomber_2",
+      "slime_bomber_3"
+    ],
+    "slime_overlord": [
+      "slime_overlord_0",
+      "slime_overlord_1",
+      "slime_overlord_2",
+      "slime_overlord_3"
+    ]
+  }
+}

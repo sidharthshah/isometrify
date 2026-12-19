@@ -33,6 +33,7 @@ from levels import (
     calc_stars, load_full_progress, save_full_progress,
 )
 from spritesheet import get_sheet, make_flash
+from tech_sheet import build_tech_sheet, export_tech_assets, load_tech_sheet
 from world import World, INF
 from entities import Player, Enemy, Tower, Arrow, MortarShell, Effect, Particle, FloatText, LightningArc
 from hud import HUD
@@ -100,6 +101,13 @@ class Game:
             pygame.font.init()
         self.sheet = get_sheet(asset_dir, use_png=use_png, sheet_path=sheet_path)
         self._build_variant_sprites()
+        tech_path = os.path.join(asset_dir, "spritesheet_tech.png") if asset_dir else os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "assets", "spritesheet_tech.png"
+        )
+        if asset_dir and not os.path.exists(tech_path):
+            export_tech_assets(build_tech_sheet(), asset_dir)
+        if os.path.exists(tech_path):
+            self.sheet.update(load_tech_sheet(tech_path))
         self.flash = make_flash(self.sheet)
         self.zoom = 1.0
         self.world_surf = pygame.Surface((WIDTH, HEIGHT))
@@ -1934,6 +1942,64 @@ class Game:
             self.player.mining = False
 
     # ================================================================= render
+    def _draw_animated_fire(self, screen, sx, sy, scale=1.0, phase=0.0):
+        """Draw flickering flame tongues, warm pulsing glow, and rising sparks.
+
+        Works identically over both the built-in spritesheet and custom high-res sheets.
+        """
+        t = self.anim_time + phase
+        flick1 = math.sin(t * 11.3) * 0.5 + math.sin(t * 17.7) * 0.5
+        flick2 = math.sin(t * 8.9 + 1.4) * 0.5 + math.cos(t * 15.1) * 0.5
+        pulse = 0.88 + 0.12 * math.sin(t * 7.2)
+
+        # warm radial ground glow (cached SRCALPHA surface)
+        gw = int(round(78 * scale * pulse))
+        gh = int(round(40 * scale * pulse))
+        if gw > 4 and gh > 4:
+            glow = pygame.Surface((gw, gh), pygame.SRCALPHA)
+            pygame.draw.ellipse(glow, (255, 146, 48, 42), (0, 0, gw, gh))
+            pygame.draw.ellipse(glow, (255, 200, 92, 34), (gw // 5, gh // 5, gw * 3 // 5, gh * 3 // 5))
+            screen.blit(glow, (round(sx - gw / 2), round(sy - gh / 2 + 2 * scale)))
+
+        # animated flickering flame overlay (outer orange -> mid amber -> inner core)
+        fx = pygame.Surface((int(56 * scale), int(64 * scale)), pygame.SRCALPHA)
+        cx = fx.get_width() / 2.0
+        by = fx.get_height() - 10 * scale
+
+        def flame_poly(ox, h, w, sway, color, alpha=215):
+            tip_x = cx + ox + sway * scale
+            tip_y = by - h * scale
+            pts = [
+                (cx + ox - w * scale, by),
+                (cx + ox - w * 1.15 * scale, by - h * 0.42 * scale),
+                (tip_x, tip_y),
+                (cx + ox + w * 1.15 * scale, by - h * 0.42 * scale),
+                (cx + ox + w * scale, by),
+            ]
+            pygame.draw.polygon(fx, (*color, alpha), pts)
+
+        # side licks
+        flame_poly(-6 * scale, 18 + flick2 * 5, 5.5, -2.5 + flick1 * 2.5, (255, 108, 36), 195)
+        flame_poly(6 * scale, 16 - flick1 * 4, 5.2, 2.2 + flick2 * 2.5, (255, 118, 38), 195)
+        # main tongue
+        flame_poly(0, 29 + flick1 * 6.5, 9.5, flick2 * 3.8, (255, 148, 44), 210)
+        flame_poly(0, 21 + flick2 * 4.5, 6.2, flick1 * 2.6, (255, 206, 76), 225)
+        flame_poly(0, 12 + flick1 * 3.0, 3.6, flick2 * 1.5, (255, 248, 206), 235)
+
+        screen.blit(fx, (round(sx - fx.get_width() / 2), round(sy - by + 1 * scale - 10 * scale)))
+
+        # rising drifting embers/sparks
+        for i in range(4):
+            prog = (t * 0.85 + i * 0.25) % 1.0
+            ex = sx + math.sin(t * 5.2 + i * 2.1) * (8.0 + prog * 6.0) * scale
+            ey = sy - (10.0 + prog * 40.0) * scale
+            alpha = int(220 * (1.0 - prog))
+            r = max(1, int(round((2.4 - prog * 1.2) * scale)))
+            if alpha > 20:
+                sp = pygame.Surface((r * 2 + 2, r * 2 + 2), pygame.SRCALPHA)
+                pygame.draw.circle(sp, (255, 224 if i % 2 == 0 else 156, 92, alpha), (r + 1, r + 1), r)
+                screen.blit(sp, (round(ex - r - 1), round(ey - r - 1)))
+
     def _tile_highlight(self, tx, ty, fill, line):
         sx, sy = self.to_screen(tx + 0.5, ty + 0.5)
         draw_diamond_tile(self._draw_target, (sx, sy), fill=fill, line=line, width=2)
@@ -2075,6 +2141,9 @@ class Game:
                                         (round(sx - 24), round(sy - 12), 48, 22), 2)
                 img = self.flash[name] if t.flash_t > 0 else frames[name]
                 screen.blit(img, (round(sx - 32), round(sy - 48)))
+                if t.kind == "trap":
+                    self._draw_animated_fire(screen, sx, sy + 6, scale=0.45 + 0.1 * t.level,
+                                             phase=(t.x * 1.7 + t.y * 2.3))
                 if t.hp < t.max_hp:
                     self._hp_bar(screen, sx, sy - 50, 38, t.hp / t.max_hp, UI_GREEN)
             elif kind == "core":
@@ -2082,6 +2151,8 @@ class Game:
                 sx, sy = self.to_screen(cx_i + 0.5, cy_i + 0.5)
                 img = self.flash[name] if (self.core_flash > 0 and self.core_hp > 0) else frames[name]
                 screen.blit(img, (round(sx - 32), round(sy - 48)))
+                if self.core_hp > 0:
+                    self._draw_animated_fire(screen, sx, sy + 3, scale=1.0, phase=0.0)
             elif kind == "player":
                 name = self.player.sprite_name()
                 sx, sy = self.to_screen(self.player.x, self.player.y)
