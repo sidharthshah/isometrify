@@ -24,7 +24,7 @@ import pygame
 import settings as S
 from settings import (
     WIDTH, HEIGHT, SLOTS, BUILD_DEFS, WORLD_SIZE, WATER, SAND, GRASS, MOSS, PATH,
-    COBBLE, STONE, WASTE, HALF_W, HALF_H, MINE_RANGE, EARLY_CALL_BONUS,
+    COBBLE, STONE, WASTE, HALF_W, HALF_H, MINE_RANGE, EARLY_CALL_BONUS, DASH_COOLDOWN,
 )
 from levels import (
     LEVELS, DIFFICULTIES, DIFFICULTY_META, levels_for_difficulty,
@@ -81,14 +81,15 @@ class HUD:
         self.map_rect = pygame.Rect(self.minimap_panel.x + 10, self.minimap_panel.y + 34, 168, 168)
         self.map_cell = self.map_rect.w / float(WORLD_SIZE)
 
-        self.slot_size = 66
-        self.slot_gap = 8
-        hb_w = 5 * self.slot_size + 4 * self.slot_gap + 20
-        self.hotbar_panel = pygame.Rect(WIDTH // 2 - hb_w // 2, HEIGHT - PAD - 86, hb_w, 86)
+        self.slot_size = 58
+        self.slot_gap = 6
+        n_slots = len(SLOTS)
+        hb_w = n_slots * self.slot_size + (n_slots - 1) * self.slot_gap + 20
+        self.hotbar_panel = pygame.Rect(WIDTH // 2 - hb_w // 2, HEIGHT - PAD - 82, hb_w, 82)
         self.slot_rects = []
-        for i in range(5):
+        for i in range(n_slots):
             x = self.hotbar_panel.x + 10 + i * (self.slot_size + self.slot_gap)
-            y = self.hotbar_panel.y + 10
+            y = self.hotbar_panel.y + 12
             self.slot_rects.append(pygame.Rect(x, y, self.slot_size, self.slot_size))
 
         self.ctx_panel = pygame.Rect(PAD, HEIGHT - PAD - 164, 344, 164)
@@ -436,29 +437,44 @@ class HUD:
             if selected:
                 pygame.draw.rect(ov, UI_AMBER, rect.inflate(-2, -2), 2, border_radius=8)
 
-            draw_sprite(ov, frames[sd["sprite"]], (rect.centerx, rect.centery + 1), size=46,
+            draw_sprite(ov, frames[sd["sprite"]], (rect.centerx, rect.centery + 1), size=40,
                         alpha=255 if afford else 110)
 
             # key badge
-            kb = pygame.Rect(rect.x + 4, rect.y + 4, 18, 18)
-            pygame.draw.rect(ov, (10, 14, 28, 232), kb, border_radius=5)
-            draw_text(ov, str(i + 1), (kb.centerx, kb.centery - 1), 16,
+            kb = pygame.Rect(rect.x + 3, rect.y + 3, 16, 16)
+            pygame.draw.rect(ov, (10, 14, 28, 232), kb, border_radius=4)
+            draw_text(ov, str(i + 1), (kb.centerx, kb.centery - 1), 14,
                       UI_AMBER if selected else UI_MUTED, anchor="center", bold=True)
 
             # bottom chip: cost or TOOL
             if sd["cost"] > 0:
                 ctext = str(sd["cost"])
-                tw = text_width(ctext, 15, True)
-                chip = pygame.Rect(rect.right - 6 - tw - 25, rect.bottom - 21, tw + 25, 18)
-                pygame.draw.rect(ov, (10, 14, 28, 226), chip, border_radius=8)
-                draw_sprite(ov, frames["icon_crystal"], (chip.x + 11, chip.centery), size=16,
+                tw = text_width(ctext, 13, True)
+                chip = pygame.Rect(rect.right - 4 - tw - 21, rect.bottom - 19, tw + 21, 16)
+                pygame.draw.rect(ov, (10, 14, 28, 226), chip, border_radius=7)
+                draw_sprite(ov, frames["icon_crystal"], (chip.x + 9, chip.centery), size=14,
                             alpha=255 if afford else 130)
-                draw_text(ov, ctext, (chip.x + 20, chip.centery - 1), 15,
+                draw_text(ov, ctext, (chip.x + 17, chip.centery - 1), 13,
                           UI_TEXT if afford else UI_RED, anchor="midleft", bold=True)
             else:
-                chip = pygame.Rect(rect.centerx - 22, rect.bottom - 21, 44, 18)
-                pygame.draw.rect(ov, (10, 14, 28, 226), chip, border_radius=8)
-                draw_text(ov, "TOOL", (chip.centerx, chip.centery - 1), 13, UI_MUTED, anchor="center", bold=True)
+                chip = pygame.Rect(rect.centerx - 20, rect.bottom - 19, 40, 16)
+                pygame.draw.rect(ov, (10, 14, 28, 226), chip, border_radius=7)
+                draw_text(ov, "TOOL", (chip.centerx, chip.centery - 1), 12, UI_MUTED, anchor="center", bold=True)
+
+        # compact dash cooldown & zoom indicator right above hotbar
+        dp = pygame.Rect(r.right - 148, r.y - 24, 148, 20)
+        pygame.draw.rect(ov, (14, 20, 38, 210), dp, border_radius=7)
+        ready = g.player.dash_cd <= 0.0
+        frac = 1.0 - min(1.0, g.player.dash_cd / max(0.01, DASH_COOLDOWN))
+        bar(ov, dp.inflate(-4, -4), frac, UI_CYAN if ready else (90, 128, 176), bg=(20, 28, 52, 220))
+        lbl = "SHIFT: DASH" if ready else "DASH %.1fs" % g.player.dash_cd
+        draw_text(ov, lbl, (dp.centerx, dp.centery - 1), 12, (12, 20, 34) if ready else UI_TEXT,
+                  anchor="center", bold=True)
+        if abs(g.zoom - 1.0) > 0.02:
+            zp = pygame.Rect(r.x, r.y - 24, 88, 20)
+            pygame.draw.rect(ov, (14, 20, 38, 210), zp, border_radius=7)
+            draw_text(ov, "ZOOM %d%%" % int(round(g.zoom * 100)), (zp.centerx, zp.centery - 1),
+                      12, UI_MUTED, anchor="center", bold=True)
 
     # ----------------------------------------------------------- context card
     def _draw_context(self, ov, g, frames):
@@ -505,9 +521,19 @@ class HUD:
         elif t.kind == "mortar":
             stats = "DMG %d   RNG %.1f   SPLASH %.1f" % (
                 t.stat("damage"), t.stat("range"), t.stat("splash"))
+        elif t.kind == "tesla":
+            stats = "DMG %d   RNG %.1f   CHAIN %d" % (
+                t.stat("damage"), t.stat("range"), int(t.stat("chain")))
+        elif t.kind == "harvester":
+            stats = "+%d CRYSTALS   EVERY %.1fs" % (
+                int(t.stat("yield")), t.stat("cooldown"))
+        elif t.kind == "wall":
+            stats = "BARRICADE   HP %d / %d" % (t.hp, t.max_hp)
         else:
             stats = "DMG %d   RNG %.1f   RATE %.2fs" % (
                 t.stat("damage"), t.stat("range"), t.stat("cooldown"))
+        if t.buffed and t.kind != "wall":
+            stats += "  ·  +20%"
         draw_text(ov, stats, (r.x + 14, r.y + 42), 16, (180, 194, 228))
 
         # hp bar
@@ -588,8 +614,16 @@ class HUD:
             lines = sd["desc"].split("\n")
             if sd["kind"] == "build":
                 d = BUILD_DEFS[sd["id"]]
+                if sd["id"] == "tesla":
+                    stat_line = "DMG %d · CHAIN %d · RNG %.1f" % (d["damage"][0], d["chain"][0], d["range"][0])
+                elif sd["id"] == "harvester":
+                    stat_line = "+%d crystals / %.1fs · HP %d" % (d["yield"][0], d["cooldown"][0], d["hp"][0])
+                elif sd["id"] == "wall":
+                    stat_line = "BLOCKER · HP %d" % d["hp"][0]
+                else:
+                    stat_line = "DMG %d · RNG %.1f · HP %d" % (d["damage"][0], d["range"][0], d["hp"][0])
                 lines = lines[:2] + [
-                    "DMG %d · RNG %.1f · HP %d" % (d["damage"][0], d["range"][0], d["hp"][0]),
+                    stat_line,
                     "Upgrade costs: %d, %d" % (d["costs"][1], d["costs"][2]),
                 ]
             afford = sd["kind"] == "tool" or g.crystals >= sd["cost"]

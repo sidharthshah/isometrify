@@ -301,6 +301,9 @@ def level_wave_recipe(level: LevelDef, wave: int):
             "green": 10 + wave,
             "purple": 8 + wave,
             "brute": 3 + wave // 2,
+            "healer": 1 + over // 2,
+            "armored": 2 + over // 2,
+            "splitter": 1 + over // 3,
         }
         if over % 3 == 0:
             counts["king"] = 1 + over // 6
@@ -356,6 +359,16 @@ def level_wave_recipe(level: LevelDef, wave: int):
             counts["purple"] = max(1, int(round((wave * 1.15) * tier_scale)))
         if wave >= 4:
             counts["brute"] = max(1, int(round((wave - 2) * 0.85 * tier_scale)))
+
+    # Weave new Phase 3 slime archetypes into mid/late waves
+    if wave >= 4 and (level.difficulty != "easy" or wave >= 6):
+        if style in ("brute", "boss_rush") or wave % 2 == 0:
+            counts["armored"] = max(1, int(round((wave - 2) * 0.45 * tier_scale)))
+    if wave >= 3 and (level.difficulty == "hard" or wave >= 5):
+        if style in ("swarm", "swift", "balanced") or is_final:
+            counts["splitter"] = max(1, int(round((wave - 2) * 0.40 * tier_scale)))
+    if wave >= 5 and (level.difficulty != "easy" or is_final):
+        counts["healer"] = max(1, (wave - 3) // 2)
 
     # Give non-intro finales a Slime King climax
     if is_final and style != "intro" and total >= 7 and "king" not in counts:
@@ -449,12 +462,20 @@ def blitz_stage_info(preset: BlitzPreset, elapsed: float):
     interval = preset.spawn_base + (preset.spawn_min - preset.spawn_base) * prog
     hp_mult = preset.enemy_hp_mult * (1.0 + 0.85 * prog)
     if prog < 0.22:
-        return interval, hp_mult, 1, "SKIRMISH", [("green", 1.0)]
+        return interval, hp_mult, 1, "SKIRMISH", [("green", 0.85), ("splitter", 0.15)]
     if prog < 0.48:
-        return interval, hp_mult, 2, "SWIFT RUSH", [("green", 0.58), ("purple", 0.42)]
+        return interval, hp_mult, 2, "SWIFT RUSH", [
+            ("green", 0.42), ("purple", 0.34), ("splitter", 0.14), ("armored", 0.10),
+        ]
     if prog < 0.75:
-        return interval, hp_mult, 3, "BRUTE SURGE", [("green", 0.40), ("purple", 0.36), ("brute", 0.24)]
-    return interval, hp_mult, 4, "FINAL BLITZ", [("green", 0.30), ("purple", 0.38), ("brute", 0.32)]
+        return interval, hp_mult, 3, "BRUTE SURGE", [
+            ("green", 0.26), ("purple", 0.26), ("brute", 0.18),
+            ("armored", 0.14), ("splitter", 0.10), ("healer", 0.06),
+        ]
+    return interval, hp_mult, 4, "FINAL BLITZ", [
+        ("green", 0.18), ("purple", 0.26), ("brute", 0.22),
+        ("armored", 0.16), ("splitter", 0.10), ("healer", 0.08),
+    ]
 
 
 def blitz_boss_times(preset: BlitzPreset) -> list[float]:

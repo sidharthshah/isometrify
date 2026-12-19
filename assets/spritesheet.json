@@ -1515,6 +1515,30 @@
       "slime_king_2",
       "slime_king_3"
     ],
+    "slime_healer": [
+      "slime_healer_0",
+      "slime_healer_1",
+      "slime_healer_2",
+      "slime_healer_3"
+    ],
+    "slime_armored": [
+      "slime_armored_0",
+      "slime_armored_1",
+      "slime_armored_2",
+      "slime_armored_3"
+    ],
+    "slime_splitter": [
+      "slime_splitter_0",
+      "slime_splitter_1",
+      "slime_splitter_2",
+      "slime_splitter_3"
+    ],
+    "slime_mini": [
+      "slime_mini_0",
+      "slime_mini_1",
+      "slime_mini_2",
+      "slime_mini_3"
+    ],
     "player_sw_walk": [
       "player_sw_walk0",
       "player_sw_walk1",

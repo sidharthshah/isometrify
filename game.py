@@ -15,6 +15,9 @@ from settings import (
     START_CRYSTALS, CORE_HP, FIRST_BUILD_TIME, BUILD_TIME, REPAIR_COST, REPAIR_AMOUNT,
     EARLY_CALL_BONUS, WAVES_TO_WIN, MINE_RANGE, MINE_HIT_TIME, CRYSTAL_PER_HIT,
     WATER_ANIM_CYCLE, WATER_ANIM_STEPS,
+    STRIKE_RANGE, STRIKE_DAMAGE, STRIKE_STUN, STRIKE_COOLDOWN, STRIKE_KNOCKBACK,
+    AURA_RANGE, NODE_RESPAWN_TIME_CAMPAIGN, NODE_RESPAWN_TIME_BLITZ,
+    ZOOM_MIN, ZOOM_MAX,
     wave_bonus,
     UI_BG, UI_TEXT, UI_MUTED, UI_AMBER, UI_CYAN, UI_GREEN, UI_RED, UI_GOLD,
 )
@@ -26,7 +29,7 @@ from levels import (
 )
 from spritesheet import get_sheet, make_flash
 from world import World, INF
-from entities import Player, Enemy, Tower, Arrow, MortarShell, Effect, Particle, FloatText
+from entities import Player, Enemy, Tower, Arrow, MortarShell, Effect, Particle, FloatText, LightningArc
 from hud import HUD
 from audio import Audio
 from ui import draw_text, draw_diamond_tile
@@ -86,7 +89,10 @@ class Game:
         if not pygame.font.get_init():
             pygame.font.init()
         self.sheet = get_sheet(asset_dir, use_png=use_png, sheet_path=sheet_path)
+        self._build_variant_sprites()
         self.flash = make_flash(self.sheet)
+        self.zoom = 1.0
+        self.world_surf = pygame.Surface((WIDTH, HEIGHT))
         self.arrow_cache = {}
         self.mortar_shadow = pygame.Surface((24, 12), pygame.SRCALPHA)
         pygame.draw.ellipse(self.mortar_shadow, (8, 14, 22, 96), (2, 2, 20, 8))
@@ -117,6 +123,97 @@ class Game:
         self.new_game(seed=seed, keep_state=True, level=self.level_def)
         self.state = "title"
         self.snap_camera()
+
+    # ======================================================= variant sprites
+    def _tint(self, src, color, boost=0):
+        img = src.copy()
+        img.fill((color[0], color[1], color[2], 255), special_flags=pygame.BLEND_RGBA_MULT)
+        if boost:
+            img.fill((boost, boost, boost, 0), special_flags=pygame.BLEND_RGBA_ADD)
+        return img
+
+    def _build_variant_sprites(self):
+        """Synthesize distinct 64x64 sprites for Phase 3 towers & slimes from the atlas."""
+        sh = self.sheet
+
+        # --- Arc Spire (tesla): electric violet/cyan spire with coil ring
+        for lvl in range(1, 4):
+            base = self._tint(sh["bld_spire_%d" % lvl], (156, 198, 255), boost=20)
+            y_coil = 24 - lvl * 3
+            pygame.draw.ellipse(base, (90, 224, 255, 220), (20, y_coil, 24, 9), 2)
+            pygame.draw.circle(base, (220, 248, 255), (32, y_coil + 4), 4 + (lvl == 3))
+            sh["bld_tesla_%d" % lvl] = base
+        icon_t = self._tint(sh["icon_spire"], (120, 218, 255), boost=25)
+        pygame.draw.lines(icon_t, (255, 255, 255), False,
+                          [(35, 14), (26, 30), (33, 30), (25, 48)], 3)
+        sh["icon_tesla"] = icon_t
+
+        # --- Crystal Drill (harvester): teal/gold pedestal with floating crystal
+        for lvl in range(1, 4):
+            base = self._tint(sh["bld_frost_%d" % lvl], (255, 224, 140), boost=14)
+            y_c = 22 - lvl * 2
+            pts = [(32, y_c - 10), (39, y_c), (32, y_c + 10), (25, y_c)]
+            pygame.draw.polygon(base, (88, 236, 255), pts)
+            pygame.draw.polygon(base, (230, 252, 255), pts, 2)
+            sh["bld_harvester_%d" % lvl] = base
+        icon_h = self._tint(sh["icon_crystal"], (255, 226, 128), boost=18)
+        pygame.draw.circle(icon_h, (96, 240, 255, 210), (32, 32), 16, 2)
+        sh["icon_harvester"] = icon_h
+
+        # --- Stone Wall (barricade): solid isometric masonry block per level
+        for lvl in range(1, 4):
+            surf = pygame.Surface((64, 64), pygame.SRCALPHA)
+            h = 13 + lvl * 5
+            top_c = (164, 174, 192) if lvl == 1 else ((184, 194, 212) if lvl == 2 else (206, 214, 230))
+            left_c = (112, 122, 140) if lvl == 1 else ((128, 140, 158) if lvl == 2 else (142, 154, 174))
+            right_c = (86, 94, 112) if lvl == 1 else ((98, 108, 128) if lvl == 2 else (112, 124, 144))
+            cy = 48
+            # left face
+            pygame.draw.polygon(surf, left_c, [(10, cy - 11), (32, cy), (32, cy - h), (10, cy - 11 - h)])
+            # right face
+            pygame.draw.polygon(surf, right_c, [(54, cy - 11), (32, cy), (32, cy - h), (54, cy - 11 - h)])
+            # top face
+            pygame.draw.polygon(surf, top_c, [(32, cy - 22 - h), (54, cy - 11 - h), (32, cy - h), (10, cy - 11 - h)])
+            # battlements / iron trim on higher levels
+            if lvl >= 2:
+                pygame.draw.line(surf, (230, 238, 252), (10, cy - 11 - h), (32, cy - h), 2)
+                pygame.draw.line(surf, (230, 238, 252), (32, cy - h), (54, cy - 11 - h), 2)
+            if lvl == 3:
+                pygame.draw.polygon(surf, (255, 204, 96), [(26, cy - 11 - h), (32, cy - 14 - h), (38, cy - 11 - h), (32, cy - 8 - h)])
+            sh["bld_wall_%d" % lvl] = surf
+        iw = pygame.Surface((64, 64), pygame.SRCALPHA)
+        pygame.draw.polygon(iw, (192, 202, 222), [(32, 12), (52, 22), (32, 32), (12, 22)])
+        pygame.draw.polygon(iw, (124, 134, 156), [(12, 22), (32, 32), (32, 50), (12, 40)])
+        pygame.draw.polygon(iw, (92, 102, 122), [(52, 22), (32, 32), (32, 50), (52, 40)])
+        sh["icon_wall"] = iw
+
+        # --- Healer Slime (moss emerald + mint cross)
+        for i in range(4):
+            base = self._tint(sh["slime_green_%d" % i], (110, 244, 210), boost=18)
+            pygame.draw.rect(base, (255, 255, 255), (30, 14, 4, 10), border_radius=1)
+            pygame.draw.rect(base, (255, 255, 255), (27, 17, 10, 4), border_radius=1)
+            sh["slime_healer_%d" % i] = base
+
+        # --- Armored Slime (steel-grey brute silhouette + rim)
+        for i in range(4):
+            base = self._tint(sh["slime_brute_%d" % i], (156, 174, 198), boost=20)
+            pygame.draw.ellipse(base, (226, 238, 252, 210), (16, 22, 32, 24), 2)
+            sh["slime_armored_%d" % i] = base
+
+        # --- Splitter Slime (lime-gold + twin core dots)
+        for i in range(4):
+            base = self._tint(sh["slime_green_%d" % i], (244, 236, 98), boost=16)
+            pygame.draw.circle(base, (255, 255, 210), (26, 30), 3)
+            pygame.draw.circle(base, (255, 255, 210), (38, 30), 3)
+            sh["slime_splitter_%d" % i] = base
+
+        # --- Mini Slime (compact scaled lime-gold slime anchored at (32, 48))
+        for i in range(4):
+            src = sh["slime_splitter_%d" % i]
+            small = pygame.transform.smoothscale(src, (38, 38))
+            canvas = pygame.Surface((64, 64), pygame.SRCALPHA)
+            canvas.blit(small, (13, 20))
+            sh["slime_mini_%d" % i] = canvas
 
     # ================================================================ water
     def _build_water_frames(self):
@@ -355,9 +452,11 @@ class Game:
         self.towers = []
         self.arrows = []
         self.shells = []
+        self.arcs = []
         self.effects = []
         self.particles = []
         self.floats = []
+        self.node_respawn_queue = []
 
         self.crystals = start_crystals
         self.crystals_mined = 0
@@ -456,6 +555,8 @@ class Game:
         elif ev.type == pygame.MOUSEBUTTONUP:
             if ev.button == 1:
                 self.mouse_held = False
+        elif ev.type == pygame.MOUSEWHEEL and self.state == "playing":
+            self.zoom = max(ZOOM_MIN, min(ZOOM_MAX, round(self.zoom + ev.y * 0.1, 2)))
 
     def _key_down(self, k):
         st = self.state
@@ -588,9 +689,14 @@ class Game:
             self.audio.play("ui_switch")
             self.state = "paused"
             return
-        if pygame.K_1 <= k <= pygame.K_5:
-            self.audio.play("ui_click")
-            self.select_slot(k - pygame.K_1)
+        if pygame.K_1 <= k <= pygame.K_8:
+            idx = k - pygame.K_1
+            if idx < len(SLOTS):
+                self.audio.play("ui_click")
+                self.select_slot(idx)
+            return
+        if k in (pygame.K_LSHIFT, pygame.K_RSHIFT):
+            self.try_dash()
             return
         if k == pygame.K_u:
             self.try_upgrade()
@@ -767,6 +873,9 @@ class Game:
 
     def tile_under_mouse(self, pos=None):
         mx, my = pos if pos is not None else self.mouse
+        if abs(self.zoom - 1.0) > 1e-4:
+            mx = (mx - WIDTH / 2.0) / self.zoom + WIDTH / 2.0
+            my = (my - HEIGHT / 2.0) / self.zoom + HEIGHT / 2.0
         ix = mx - (self.cam_x + self.shake_x)
         iy = my - (self.cam_y + self.shake_y)
         gx = (ix / HALF_W + iy / HALF_H) / 2.0
@@ -911,16 +1020,60 @@ class Game:
                 best = node
         return best
 
+    def try_dash(self):
+        if self.state != "playing":
+            return False
+        mx = my = 0.0
+        keys = self.keys
+        if any(k in keys for k in KEY_A_LEFT):
+            mx -= 1.0
+            my += 1.0
+        if any(k in keys for k in KEY_D_RIGHT):
+            mx += 1.0
+            my -= 1.0
+        if any(k in keys for k in KEY_W_UP):
+            mx -= 1.0
+            my -= 1.0
+        if any(k in keys for k in KEY_S_DOWN):
+            mx += 1.0
+            my += 1.0
+        if self.player.start_dash(mx, my):
+            self.audio.play("ui_switch", volume=0.75)
+            self.burst(self.player.x, self.player.y, (190, 236, 255), 8, speed=58, size=2.5, life=0.3)
+            return True
+        return False
+
+    def try_strike(self):
+        if self.player.strike_cd > 0.0:
+            return False
+        px, py = self.player.x, self.player.y
+        targets = [e for e in self.enemies if e.alive and math.hypot(e.x - px, e.y - py) <= STRIKE_RANGE]
+        if not targets:
+            return False
+        self.player.strike_cd = STRIKE_COOLDOWN
+        self.player.strike_anim = 0.18
+        self.audio.play("hit", volume=0.9)
+        for e in targets:
+            e.stun_t = max(e.stun_t, STRIKE_STUN)
+            dx, dy = e.x - px, e.y - py
+            d = math.hypot(dx, dy) or 1.0
+            nx, ny = e.x + dx / d * STRIKE_KNOCKBACK, e.y + dy / d * STRIKE_KNOCKBACK
+            if self.world.in_bounds(int(nx), int(ny)) and not self.world.solid[int(ny)][int(nx)]:
+                e.x, e.y = nx, ny
+            e.hit(STRIKE_DAMAGE, self, show_number=True, dmg_type="melee")
+            self.burst(e.x, e.y, (255, 224, 130), 6, speed=52, size=2.4, life=0.32, y_off=-16)
+        self.shake(2.5, 0.12)
+        return True
+
     def update_mining(self, dt):
         self.mine_target = None
         if self.slot == 0:
             self.mine_target = self.find_mine_target()
-        want = (
-            self.mine_target is not None
-            and not self.player.moving
-            and self.slot == 0
+        swing_input = (
+            self.slot == 0
             and (self.space_held or (self.mouse_held and not self.hud.mouse_over_ui(self.mouse)))
         )
+        want = self.mine_target is not None and not self.player.moving and swing_input
         if want:
             self.mine_cycle += dt
             frac = min(1.0, self.mine_cycle / MINE_HIT_TIME)
@@ -933,6 +1086,8 @@ class Game:
             self.player.mining = False
             self.player.mine_frame = 0
             self.mine_cycle = 0.0
+            if swing_input:
+                self.try_strike()
 
     def hit_node(self, node):
         node["charges"] -= 1
@@ -951,9 +1106,11 @@ class Game:
             if node in self.world.props:
                 self.world.props.remove(node)
             self.world.set_solid(node["x"], node["y"], False)
+            respawn_t = NODE_RESPAWN_TIME_BLITZ if self.mode == MODE_BLITZ else NODE_RESPAWN_TIME_CAMPAIGN
+            self.node_respawn_queue.append(respawn_t)
             self.burst(nx, ny, (160, 244, 255), 16, speed=78, size=3.0, y_off=-22)
             self.audio.play("deplete")
-            self.hud.add_notice("Crystal node depleted", color=UI_CYAN, icon="icon_crystal")
+            self.hud.add_notice("Node depleted (regrows in %ds)" % int(respawn_t), color=UI_CYAN, icon="icon_crystal")
         else:
             node["sprite"] = "prop_crystal_%d" % node["charges"]
 
@@ -965,7 +1122,7 @@ class Game:
         counts, hp_mult, flavour = level_wave_recipe(self.level_def, wave)
         self.wave_hp_mult = hp_mult
         order = []
-        for k in ("green", "purple", "brute", "king"):
+        for k in ("green", "purple", "splitter", "armored", "healer", "brute", "king"):
             order += [k] * counts.get(k, 0)
         interval = max(0.28, 0.60 - wave * 0.018)
         t = 0.25
@@ -1137,7 +1294,59 @@ class Game:
         self.burst(tx, ty, (255, 238, 186), 8, speed=55, size=2.2, life=0.45, y_off=-14)
         for e in list(self.enemies):
             if e.alive and math.hypot(e.x - tx, e.y - ty) <= splash:
-                e.hit(damage, self, show_number=True)
+                e.hit(damage, self, show_number=True, dmg_type="splash")
+
+    def cast_lightning(self, tower, first_target):
+        cx, cy = tower.x + 0.5, tower.y + 0.5
+        dmg = tower.stat("damage")
+        max_chains = int(tower.stat("chain"))
+        chain_rng = 2.65
+        hit_list = []
+        points = [(cx, cy)]
+        cur = first_target
+        cur_dmg = dmg
+        for _ in range(max_chains):
+            if cur is None or not cur.alive:
+                break
+            hit_list.append(cur)
+            points.append((cur.x, cur.y))
+            cur.hit(cur_dmg, self, show_number=True, dmg_type="magic")
+            self.burst(cur.x, cur.y, (130, 236, 255), 5, speed=46, size=2.2, life=0.28, y_off=-18)
+            # jump to closest un-hit alive enemy
+            nxt = None
+            nxt_d = chain_rng
+            for e in self.enemies:
+                if e.alive and e not in hit_list:
+                    d = math.hypot(e.x - cur.x, e.y - cur.y)
+                    if d <= nxt_d:
+                        nxt_d = d
+                        nxt = e
+            cur = nxt
+            cur_dmg = max(1, int(round(cur_dmg * 0.78)))
+        self.audio.play("frost", volume=0.7)
+        self.arcs.append(LightningArc(points, life=0.22, color=(120, 232, 255)))
+
+    def harvest_crystals(self, tower):
+        amt = int(tower.stat("yield"))
+        self.crystals += amt
+        self.crystals_mined += amt
+        self.hud.pulse_crystals()
+        cx, cy = tower.x + 0.5, tower.y + 0.5
+        self.add_float(cx, cy, "+%d" % amt, UI_CYAN, size=18, bold=True, y_off=-52)
+        self.burst(cx, cy, (120, 236, 255), 6, speed=40, size=2.2, life=0.35, y_off=-26)
+
+    def healer_pulse(self, healer):
+        amt = healer.defn["heal_amount"]
+        hrng = healer.defn["heal_range"]
+        healed = 0
+        for e in self.enemies:
+            if e.alive and e is not healer and e.hp < e.max_hp:
+                if math.hypot(e.x - healer.x, e.y - healer.y) <= hrng:
+                    e.hp = min(e.max_hp, e.hp + amt)
+                    self.burst(e.x, e.y, (110, 244, 184), 4, speed=26, size=2.0, life=0.35, y_off=-16)
+                    healed += 1
+        if healed:
+            self.burst(healer.x, healer.y, (110, 244, 184), 6, speed=38, size=2.4, life=0.4, y_off=-16)
 
     # ================================================================= damage
     def damage_core(self, amount, enemy):
@@ -1203,6 +1412,17 @@ class Game:
             self.hud.show_banner("SLIME KING SLAIN", "+%d crystals" % enemy.reward,
                                  color=UI_GOLD, life=2.4)
             self.shake(9.0, 0.5)
+        split_n = enemy.defn.get("split_count", 0)
+        if split_n > 0:
+            for i in range(split_n):
+                ang = (math.tau * i / split_n) + self.rng.uniform(-0.4, 0.4)
+                mx = enemy.x + math.cos(ang) * 0.28
+                my = enemy.y + math.sin(ang) * 0.28
+                if not (self.world.in_bounds(int(mx), int(my)) and not self.world.solid[int(my)][int(mx)]):
+                    mx, my = enemy.x, enemy.y
+                mini = Enemy("mini", mx, my, self.wave_hp_mult, phase=self.rng.uniform(0.0, 4.0),
+                             speed_mult=self.enemy_speed_mult)
+                self.enemies.append(mini)
 
     # ============================================================= fx helpers
     def add_float(self, wx, wy, text, color=UI_TEXT, size=18, bold=False, life=0.95,
@@ -1320,6 +1540,7 @@ class Game:
         self.effects = [fx for fx in self.effects if fx.alive]
         self.particles = [p for p in self.particles if p.update(dt)]
         self.floats = [f for f in self.floats if f.update(dt)]
+        self.arcs = [a for a in self.arcs if a.update(dt)]
         if self.core_flash > 0:
             self.core_flash = max(0.0, self.core_flash - dt)
         self.update_shake(dt)
@@ -1352,8 +1573,27 @@ class Game:
         else:
             self.step_t = 0.0
 
-        # 2) mining
+        # 2) mining + crystal node regrowth
         self.update_mining(dt)
+        if self.node_respawn_queue:
+            next_q = []
+            for t_left in self.node_respawn_queue:
+                t_left -= dt
+                if t_left <= 0.0:
+                    nd = self.world.spawn_crystal_node(self.rng, avoid_pos=(self.player.x, self.player.y))
+                    if nd is not None:
+                        self.burst(nd["x"] + 0.5, nd["y"] + 0.5, (140, 244, 255), 14,
+                                   speed=64, size=2.8, life=0.6, y_off=-22)
+                        self.hud.add_notice("A crystal node regrew!", color=UI_CYAN,
+                                            icon="icon_crystal", life=3.0)
+                else:
+                    next_q.append(t_left)
+            self.node_respawn_queue = next_q
+
+        # 5-pre) tower buff aura from player proximity
+        px, py = self.player.x, self.player.y
+        for t in self.towers:
+            t.buffed = math.hypot(t.x + 0.5 - px, t.y + 0.5 - py) <= AURA_RANGE
 
         # 3) wave pacing / blitz clock
         if self.mode == MODE_BLITZ:
@@ -1402,6 +1642,7 @@ class Game:
         self.effects = [fx for fx in self.effects if fx.alive]
         self.particles = [p for p in self.particles if p.update(dt)]
         self.floats = [f for f in self.floats if f.update(dt)]
+        self.arcs = [a for a in self.arcs if a.update(dt)]
         if self.core_flash > 0:
             self.core_flash = max(0.0, self.core_flash - dt)
         self.update_shake(dt)
@@ -1458,7 +1699,7 @@ class Game:
     # ================================================================= render
     def _tile_highlight(self, tx, ty, fill, line):
         sx, sy = self.to_screen(tx + 0.5, ty + 0.5)
-        draw_diamond_tile(self.screen, (sx, sy), fill=fill, line=line, width=2)
+        draw_diamond_tile(self._draw_target, (sx, sy), fill=fill, line=line, width=2)
 
     def draw_range(self, wx, wy, radius, fill=(140, 220, 255, 24), line=(150, 226, 255, 150), width=2):
         rx = radius * HALF_W * 1.4142
@@ -1474,7 +1715,7 @@ class Game:
                 pygame.draw.ellipse(surf, line, rect, width)
             self.range_cache[key] = surf
         sx, sy = self.to_screen(wx, wy)
-        self.screen.blit(surf, (round(sx - surf.get_width() / 2), round(sy - surf.get_height() / 2)))
+        self._draw_target.blit(surf, (round(sx - surf.get_width() / 2), round(sy - surf.get_height() / 2)))
 
     def _hp_bar(self, screen, cx, y, w, frac, color):
         x = round(cx - w / 2)
@@ -1496,7 +1737,9 @@ class Game:
         return sdx * k, sdy * k
 
     def draw(self):
-        screen = self.screen
+        use_zoom = abs(self.zoom - 1.0) > 1e-4
+        screen = self.world_surf if use_zoom else self.screen
+        self._draw_target = screen
         frames = self.sheet
         screen.fill(OCEAN_DEEP)
         camx = self.cam_x + self.shake_x
@@ -1528,6 +1771,9 @@ class Game:
                 self.draw_range(t.x + 0.5, t.y + 0.5, t.stat("range"),
                                 fill=(140, 220, 255, 22), line=(150, 226, 255, 150))
             if playing:
+                if any(t.buffed for t in self.towers):
+                    self.draw_range(self.player.x, self.player.y, AURA_RANGE,
+                                    fill=(255, 214, 96, 18), line=(255, 214, 96, 120), width=1)
                 if self.slot == 0:
                     self.draw_range(self.player.x, self.player.y, MINE_RANGE,
                                     fill=None, line=(255, 208, 120, 52), width=1)
@@ -1587,6 +1833,9 @@ class Game:
                 t = obj
                 name = t.sprite_name()
                 sx, sy = self.to_screen(t.x + 0.5, t.y + 0.5)
+                if t.buffed and t.kind != "wall":
+                    pygame.draw.ellipse(screen, (255, 218, 108, 185),
+                                        (round(sx - 24), round(sy - 12), 48, 22), 2)
                 img = self.flash[name] if t.flash_t > 0 else frames[name]
                 screen.blit(img, (round(sx - 32), round(sy - 48)))
                 if t.hp < t.max_hp:
@@ -1616,6 +1865,9 @@ class Game:
                 if e.slow_t > 0:
                     pygame.draw.ellipse(screen, (130, 226, 250),
                                         (round(sx - 19), round(sy - 9), 38, 18), 2)
+                if e.stun_t > 0:
+                    pygame.draw.ellipse(screen, (255, 226, 98),
+                                        (round(sx - 13), round(sy - 44 + hop), 26, 8), 2)
                 if e.hp < e.max_hp:
                     h = 64 if e.boss else (54 if e.kind == "brute" else 40)
                     w = 64 if e.boss else 36
@@ -1677,6 +1929,19 @@ class Game:
             r = max(1, int(round(p.size * (0.35 + 0.65 * k))))
             pygame.draw.circle(screen, p.color, (round(p.ix + camx), round(p.iy + camy)), r)
 
+        # ----------------------------------------------------- lightning arcs
+        for arc in self.arcs:
+            if len(arc.points) < 2:
+                continue
+            pts = []
+            for i in range(len(arc.points)):
+                wx, wy = arc.points[i]
+                sx, sy = self.to_screen(wx, wy)
+                pts.append((round(sx), round(sy - 24)))
+            # outer cyan glow + inner white core
+            pygame.draw.lines(screen, arc.color, False, pts, 5)
+            pygame.draw.lines(screen, (240, 252, 255), False, pts, 2)
+
         # ------------------------------------------------------ floating text
         for f in self.floats:
             alpha = int(255 * min(1.0, f.life / 0.3))
@@ -1684,6 +1949,15 @@ class Game:
                 continue
             draw_text(screen, f.text, (f.ix + camx, f.iy + camy), f.size, f.color,
                       anchor="center", bold=f.bold, shadow=(12, 16, 28), alpha=alpha)
+
+        # ------------------------------------------------------ apply zoom
+        if use_zoom:
+            zw = max(1, int(round(WIDTH * self.zoom)))
+            zh = max(1, int(round(HEIGHT * self.zoom)))
+            scaled = pygame.transform.smoothscale(self.world_surf, (zw, zh))
+            self.screen.fill(OCEAN_DEEP)
+            self.screen.blit(scaled, (round((WIDTH - zw) / 2.0), round((HEIGHT - zh) / 2.0)))
+        self._draw_target = self.screen
 
         # --------------------------------------------------------------- HUD
         self.hud.draw()

@@ -32,7 +32,11 @@ in [What the spritesheet looks like](#what-the-spritesheet-looks-like).
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="screenshots/15_blitz_combat.png" alt="Blitz combat" width="100%"><br><sub><b>Blitz combat</b> — non-stop escalating spawns, threat tiers, passive crystal trickle and countdown clock</sub></td>
+    <td width="50%" valign="top"><img src="screenshots/16_phase2_3_showcase.png" alt="Phase 2 and 3 showcase" width="100%"><br><sub><b>Active play & new content</b> — 8-slot hotbar, Arc Spire lightning, Crystal Drill, Stone Wall, buff aura, Dash pill, zoom and new slimes</sub></td>
+  </tr>
+  <tr>
     <td width="50%" valign="top"><img src="screenshots/02_mining.png" alt="Mining a crystal node" width="100%"><br><sub><b>Mining</b> — hold SPACE / LMB near a highlighted crystal node to collect shards</sub></td>
+    <td width="50%" valign="top"><img src="screenshots/03_towers_built.png" alt="Towers built" width="100%"><br><sub><b>Defences up</b> — depleted crystal nodes, freshly built towers and toast notifications</sub></td>
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="screenshots/08_build_preview.png" alt="Build preview ghost" width="100%"><br><sub><b>Build preview</b> — ghost sprite, valid-tile highlight, range ring and hotbar tooltip</sub></td>
@@ -47,8 +51,8 @@ in [What the spritesheet looks like](#what-the-spritesheet-looks-like).
     <td width="50%" valign="top"><img src="screenshots/07_victory.png" alt="Victory screen" width="100%"><br><sub><b>Victory</b> — earned stars, level stats, Next Level / Endless / Campaign / Retry buttons</sub></td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="screenshots/10_paused.png" alt="Pause screen" width="100%"><br><sub><b>Pause</b> — HUD stays visible dimmed behind the controls card; music ducks</sub></td>
-    <td width="50%" valign="top"><img src="screenshots/03_towers_built.png" alt="Towers built" width="100%"><br><sub><b>Defences up</b> — depleted crystal nodes, freshly built towers and toast notifications</sub></td>
+    <td width="50%" valign="top"><img src="screenshots/10_paused.png" alt="Pause screen" width="100%"><br><sub><b>Pause</b> — Resume, Restart, Campaign / Blitz and Main Menu buttons; music ducks</sub></td>
+    <td width="50%" valign="top"><img src="screenshots/11_island_variety.png" alt="Island variety" width="100%"><br><sub><b>Island variety</b> — classic, oval, lobed, clover and satellite-islet archetypes</sub></td>
   </tr>
 </table>
 

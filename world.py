@@ -809,6 +809,55 @@ class World:
             self.solid[y][x] = value
             self.compute_flow()
 
+    def spawn_crystal_node(self, rng, avoid_pos=None):
+        """Spawn a fresh crystal node on a valid walkable grass/moss/stone tile."""
+        n = self.size
+        cx, cy = self.core
+        cands = []
+        for y in range(n):
+            for x in range(n):
+                if self.solid[y][x] or (x, y) in self.portal_set or (x, y) == self.core:
+                    continue
+                if self.grid[y][x] not in (GRASS, MOSS, STONE):
+                    continue
+                if math.hypot(x - cx, y - cy) < 3.2:
+                    continue
+                if any(math.hypot(x - px, y - py) < 2.2 for px, py in self.portals):
+                    continue
+                if any(math.hypot(x - nd["x"], y - nd["y"]) < 1.8 for nd in self.nodes):
+                    continue
+                if avoid_pos is not None and math.hypot(x + 0.5 - avoid_pos[0], y + 0.5 - avoid_pos[1]) < 1.3:
+                    continue
+                cands.append((x, y))
+        if not cands:
+            return None
+        rng.shuffle(cands)
+        reach = self._player_reach()
+        for (x, y) in cands:
+            # must be reachable by the player from an adjacent tile
+            nx, ny = x + 0.5, y + 0.5
+            ok = False
+            for yy in range(max(0, y - 2), min(n, y + 3)):
+                for xx in range(max(0, x - 2), min(n, x + 3)):
+                    if reach[yy][xx] and math.hypot(xx + 0.5 - nx, yy + 0.5 - ny) <= MINE_RANGE - 0.15:
+                        ok = True
+                        break
+                if ok:
+                    break
+            if not ok:
+                continue
+            node = {
+                "kind": "node", "x": x, "y": y,
+                "charges": CRYSTAL_NODE_CHARGES,
+                "sprite": "prop_crystal_%d" % CRYSTAL_NODE_CHARGES,
+            }
+            self.nodes.append(node)
+            self.node_at[(x, y)] = node
+            self.props.append(node)
+            self.set_solid(x, y, True)
+            return node
+        return None
+
     # -------------------------------------------------------------- collision
     def circle_blocked(self, px, py, r):
         n = self.size

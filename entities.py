@@ -6,6 +6,7 @@ import math
 
 from settings import (
     PLAYER_SPEED, PLAYER_RADIUS, ENEMY_DEFS, BUILD_DEFS, ENEMY_ATTACK_INTERVAL,
+    DASH_SPEED_MULT, DASH_DURATION, DASH_COOLDOWN, AURA_RATE_MULT,
 )
 from world import INF
 
@@ -27,29 +28,69 @@ class Player:
         self.moving = False
         self.mining = False
         self.mine_frame = 0
+        self.dash_t = 0.0
+        self.dash_cd = 0.0
+        self.dash_dir = (0.0, 0.0)
+        self.strike_cd = 0.0
+        self.strike_anim = 0.0
+
+    def start_dash(self, mx, my):
+        if self.dash_cd > 0.0 or self.dash_t > 0.0:
+            return False
+        mag = math.hypot(mx, my)
+        if mag > 1e-6:
+            dx, dy = mx / mag, my / mag
+        else:
+            # dash in current facing direction (screen-space iso -> world)
+            sdx = 1.0 if self.hdir > 0 else -1.0
+            sdy = 1.0 if self.vertical == "s" else -1.0
+            dx = (sdx + sdy) * 0.5
+            dy = (sdy - sdx) * 0.5
+            m = math.hypot(dx, dy) or 1.0
+            dx, dy = dx / m, dy / m
+        self.dash_dir = (dx, dy)
+        self.dash_t = DASH_DURATION
+        self.dash_cd = DASH_COOLDOWN
+        return True
 
     def update(self, game, mx, my, dt):
         world = game.world
-        mag = math.hypot(mx, my)
+        if self.dash_cd > 0.0:
+            self.dash_cd = max(0.0, self.dash_cd - dt)
+        if self.strike_cd > 0.0:
+            self.strike_cd = max(0.0, self.strike_cd - dt)
+        if self.strike_anim > 0.0:
+            self.strike_anim = max(0.0, self.strike_anim - dt)
+
         self.moving = False
-        if mag > 1e-6:
-            mx /= mag
-            my /= mag
-            speed = PLAYER_SPEED * dt
+        if self.dash_t > 0.0:
+            self.dash_t = max(0.0, self.dash_t - dt)
+            dx, dy = self.dash_dir
+            speed = PLAYER_SPEED * DASH_SPEED_MULT * dt
             old_x, old_y = self.x, self.y
-            self.x, self.y = world.move_circle(self.x, self.y, mx * speed, my * speed, PLAYER_RADIUS)
-            # facing from screen-space direction (2:1 iso)
-            sdx = mx - my
-            sdy = mx + my
-            if abs(sdx) > 1e-6:
-                self.hdir = 1 if sdx > 0 else -1
-            if sdy > 1e-6:
-                self.vertical = "s"
-            elif sdy < -1e-6:
-                self.vertical = "n"
-            self.facing = self.vertical + ("e" if self.hdir > 0 else "w")
-            if math.hypot(self.x - old_x, self.y - old_y) > 1e-5:
-                self.moving = True
+            self.x, self.y = world.move_circle(self.x, self.y, dx * speed, dy * speed, PLAYER_RADIUS)
+            self.moving = math.hypot(self.x - old_x, self.y - old_y) > 1e-5
+            game.burst(self.x, self.y, (190, 232, 255), 1, speed=24, size=2.4, life=0.22, y_off=-8, g=30.0)
+        else:
+            mag = math.hypot(mx, my)
+            if mag > 1e-6:
+                mx /= mag
+                my /= mag
+                speed = PLAYER_SPEED * dt
+                old_x, old_y = self.x, self.y
+                self.x, self.y = world.move_circle(self.x, self.y, mx * speed, my * speed, PLAYER_RADIUS)
+                # facing from screen-space direction (2:1 iso)
+                sdx = mx - my
+                sdy = mx + my
+                if abs(sdx) > 1e-6:
+                    self.hdir = 1 if sdx > 0 else -1
+                if sdy > 1e-6:
+                    self.vertical = "s"
+                elif sdy < -1e-6:
+                    self.vertical = "n"
+                self.facing = self.vertical + ("e" if self.hdir > 0 else "w")
+                if math.hypot(self.x - old_x, self.y - old_y) > 1e-5:
+                    self.moving = True
         if self.moving:
             self.anim_t += dt * 8.5
             self.frame = int(self.anim_t) % 4
@@ -58,8 +99,8 @@ class Player:
             self.frame = 0
 
     def sprite_name(self):
-        if self.mining:
-            return "player_%s_mine%d" % (self.facing, self.mine_frame)
+        if self.mining or self.strike_anim > 0.0:
+            return "player_%s_mine%d" % (self.facing, 1 if self.strike_anim > 0.08 else self.mine_frame)
         return "player_%s_walk%d" % (self.facing, self.frame)
 
 
@@ -81,6 +122,9 @@ class Enemy:
         self.reward = d["reward"]
         self.radius = d["radius"]
         self.slow_t = 0.0
+        self.stun_t = 0.0
+        self.heal_t = d.get("heal_interval", 0.0) * 0.6
+        self.armor = float(d.get("armor", 0.0))
         self.flash_t = 0.0
         self.attack_t = 0.0
         self.lunge_t = 0.0
@@ -98,11 +142,23 @@ class Enemy:
     def update(self, dt, game):
         if self.slow_t > 0:
             self.slow_t -= dt
+        if self.stun_t > 0:
+            self.stun_t = max(0.0, self.stun_t - dt)
         if self.flash_t > 0:
             self.flash_t -= dt
         if self.lunge_t > 0:
             self.lunge_t -= dt
-        self.anim_t += dt * self.defn["anim_fps"]
+        self.anim_t += dt * self.defn["anim_fps"] * (0.45 if self.stun_t > 0 else 1.0)
+
+        # healer slime periodic pulse
+        if "heal_amount" in self.defn and self.stun_t <= 0.0:
+            self.heal_t -= dt
+            if self.heal_t <= 0.0:
+                self.heal_t += self.defn["heal_interval"]
+                game.healer_pulse(self)
+
+        if self.stun_t > 0.0:
+            return
 
         world = game.world
         speed = self.speed * (SLOW_FACTOR if self.slow_t > 0 else 1.0)
@@ -201,9 +257,11 @@ class Enemy:
             else:
                 game.damage_tower(target, self.damage, self)
 
-    def hit(self, amount, game, show_number=False):
+    def hit(self, amount, game, show_number=False, dmg_type="normal"):
         if not self.alive:
             return
+        if dmg_type == "arrow" and self.armor > 0.0:
+            amount = max(1.0, amount * (1.0 - self.armor))
         self.hp -= amount
         self.flash_t = 0.09
         if show_number:
@@ -230,6 +288,7 @@ class Tower:
         self.cooldown = 0.0
         self.flash_t = 0.0
         self.invested = self.defn["costs"][0]
+        self.buffed = False
         self.alive = True
 
     def stat(self, key):
@@ -262,8 +321,11 @@ class Tower:
     def update(self, dt, game):
         if self.flash_t > 0:
             self.flash_t -= dt
+        if self.kind == "wall":
+            return
         if self.cooldown > 0:
-            self.cooldown -= dt
+            rate = AURA_RATE_MULT if self.buffed else 1.0
+            self.cooldown -= dt * rate
             return
         cx, cy = self.x + 0.5, self.y + 0.5
         rng = self.stat("range")
@@ -282,6 +344,14 @@ class Tower:
             if target is not None:
                 self.cooldown = self.stat("cooldown")
                 game.spawn_mortar(self, target)
+        elif self.kind == "tesla":
+            target = game.pick_enemy(cx, cy, rng)
+            if target is not None:
+                self.cooldown = self.stat("cooldown")
+                game.cast_lightning(self, target)
+        elif self.kind == "harvester":
+            self.cooldown = self.stat("cooldown")
+            game.harvest_crystals(self)
 
 
 # ----------------------------------------------------------------------------
@@ -321,7 +391,7 @@ class Arrow:
             self.alive = False
             game.audio.play("hit")
             if tgt is not None and tgt.alive:
-                tgt.hit(self.damage, game)
+                tgt.hit(self.damage, game, dmg_type="arrow")
             game.burst(self.x, self.y, (244, 236, 206), 4, speed=45, size=2.0, life=0.28)
         else:
             self.x += dx / d * step
@@ -410,5 +480,20 @@ class FloatText:
     def update(self, dt):
         self.iy += self.vy * dt
         self.vy *= max(0.0, 1.0 - 1.5 * dt)
+        self.life -= dt
+        return self.life > 0
+
+
+class LightningArc:
+    """Short-lived jagged lightning chain beam rendered between world coords."""
+    __slots__ = ("points", "life", "max_life", "color")
+
+    def __init__(self, points, life=0.22, color=(150, 238, 255)):
+        self.points = list(points)
+        self.life = life
+        self.max_life = life
+        self.color = color
+
+    def update(self, dt):
         self.life -= dt
         return self.life > 0

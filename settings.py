@@ -60,6 +60,22 @@ CRYSTAL_NODE_CHARGES = 4
 CRYSTAL_PER_HIT = 5           # 4 hits x 5 = 20 crystals per node
 NODE_COUNT = 8
 
+# Phase 2: active play & economy tuning
+DASH_SPEED_MULT = 2.6
+DASH_DURATION = 0.16
+DASH_COOLDOWN = 2.2
+STRIKE_RANGE = 1.85
+STRIKE_DAMAGE = 8
+STRIKE_STUN = 0.75
+STRIKE_COOLDOWN = 0.42
+STRIKE_KNOCKBACK = 0.55
+AURA_RANGE = 2.25
+AURA_RATE_MULT = 1.20
+NODE_RESPAWN_TIME_CAMPAIGN = 42.0
+NODE_RESPAWN_TIME_BLITZ = 30.0
+ZOOM_MIN = 0.75
+ZOOM_MAX = 1.45
+
 # Building definitions.
 # costs: [build, upgrade lvl1->2, upgrade lvl2->3]
 # stats: one entry per level (1..3)
@@ -101,6 +117,41 @@ BUILD_DEFS = {
         "hp": [110, 130, 150],
         "splash": [1.15, 1.3, 1.45],
     },
+    "tesla": {
+        "name": "Arc Spire",
+        "desc": "Chains lightning to nearby\nslimes. Ignores armor.",
+        "sprite": ["bld_tesla_1", "bld_tesla_2", "bld_tesla_3"],
+        "icon": "icon_tesla",
+        "costs": [65, 50, 75],
+        "damage": [14, 22, 34],
+        "range": [3.0, 3.4, 3.8],
+        "cooldown": [1.15, 1.0, 0.85],
+        "hp": [95, 115, 135],
+        "chain": [2, 3, 4],
+    },
+    "harvester": {
+        "name": "Crystal Drill",
+        "desc": "Passively extracts crystals\nover time while intact.",
+        "sprite": ["bld_harvester_1", "bld_harvester_2", "bld_harvester_3"],
+        "icon": "icon_harvester",
+        "costs": [55, 45, 65],
+        "damage": [0, 0, 0],
+        "range": [1.5, 1.5, 1.5],
+        "cooldown": [6.5, 5.2, 4.0],
+        "hp": [85, 105, 125],
+        "yield": [6, 9, 13],
+    },
+    "wall": {
+        "name": "Stone Wall",
+        "desc": "Sturdy barricade that blocks\nand redirects slime paths.",
+        "sprite": ["bld_wall_1", "bld_wall_2", "bld_wall_3"],
+        "icon": "icon_wall",
+        "costs": [15, 15, 25],
+        "damage": [0, 0, 0],
+        "range": [0.0, 0.0, 0.0],
+        "cooldown": [99.0, 99.0, 99.0],
+        "hp": [220, 340, 480],
+    },
 }
 
 # Hotbar. kind 'tool' -> pickaxe, 'repair' -> repair core, 'build' -> tower type
@@ -111,7 +162,7 @@ SLOTS = [
         "name": "Pickaxe",
         "cost": 0,
         "sprite": "icon_pickaxe",
-        "desc": "Hold SPACE or left mouse near\na crystal node to mine shards.",
+        "desc": "Hold SPACE/LMB to mine nodes\nor strike & stun nearby slimes.",
     },
     {
         "id": "spire",
@@ -136,6 +187,30 @@ SLOTS = [
         "cost": BUILD_DEFS["mortar"]["costs"][0],
         "sprite": BUILD_DEFS["mortar"]["icon"],
         "desc": BUILD_DEFS["mortar"]["desc"] + "\nBuild cost: 70",
+    },
+    {
+        "id": "tesla",
+        "kind": "build",
+        "name": "Arc Spire",
+        "cost": BUILD_DEFS["tesla"]["costs"][0],
+        "sprite": BUILD_DEFS["tesla"]["icon"],
+        "desc": BUILD_DEFS["tesla"]["desc"] + "\nBuild cost: 65",
+    },
+    {
+        "id": "harvester",
+        "kind": "build",
+        "name": "Crystal Drill",
+        "cost": BUILD_DEFS["harvester"]["costs"][0],
+        "sprite": BUILD_DEFS["harvester"]["icon"],
+        "desc": BUILD_DEFS["harvester"]["desc"] + "\nBuild cost: 55",
+    },
+    {
+        "id": "wall",
+        "kind": "build",
+        "name": "Stone Wall",
+        "cost": BUILD_DEFS["wall"]["costs"][0],
+        "sprite": BUILD_DEFS["wall"]["icon"],
+        "desc": BUILD_DEFS["wall"]["desc"] + "\nBuild cost: 15",
     },
     {
         "id": "repair",
@@ -196,6 +271,55 @@ ENEMY_DEFS = {
         "hop": 2.5,
         "boss": True,
     },
+    "healer": {
+        "name": "Moss Healer",
+        "prefix": "slime_healer",
+        "hp": 44,
+        "speed": 1.15,
+        "damage": 3,
+        "reward": 6,
+        "radius": 0.29,
+        "anim_fps": 6.5,
+        "hop": 2.0,
+        "heal_amount": 10,
+        "heal_interval": 3.2,
+        "heal_range": 2.3,
+    },
+    "armored": {
+        "name": "Iron Slime",
+        "prefix": "slime_armored",
+        "hp": 76,
+        "speed": 0.98,
+        "damage": 7,
+        "reward": 7,
+        "radius": 0.34,
+        "anim_fps": 5.5,
+        "hop": 1.6,
+        "armor": 0.5,  # 50% damage reduction against arrows
+    },
+    "splitter": {
+        "name": "Split Slime",
+        "prefix": "slime_splitter",
+        "hp": 52,
+        "speed": 1.22,
+        "damage": 5,
+        "reward": 5,
+        "radius": 0.33,
+        "anim_fps": 6.8,
+        "hop": 2.2,
+        "split_count": 2,
+    },
+    "mini": {
+        "name": "Mini Slime",
+        "prefix": "slime_mini",
+        "hp": 14,
+        "speed": 2.10,
+        "damage": 2,
+        "reward": 2,
+        "radius": 0.20,
+        "anim_fps": 11.0,
+        "hop": 2.8,
+    },
 }
 
 ENEMY_ATTACK_INTERVAL = 0.8
@@ -204,6 +328,10 @@ SLIME_COLORS = {
     "purple": ((168, 116, 255), (120, 80, 212), (216, 186, 255)),
     "brute": ((255, 122, 69), (202, 76, 38), (255, 180, 138)),
     "king": ((79, 172, 255), (44, 116, 204), (162, 216, 255)),
+    "healer": ((74, 232, 184), (40, 166, 128), (180, 255, 230)),
+    "armored": ((168, 182, 202), (98, 112, 132), (222, 234, 248)),
+    "splitter": ((228, 224, 78), (166, 152, 32), (255, 252, 162)),
+    "mini": ((208, 232, 92), (144, 170, 42), (242, 255, 176)),
 }
 
 # Explicit wave recipe for the hand-tuned campaign (waves 1..8).

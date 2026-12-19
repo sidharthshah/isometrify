@@ -446,6 +446,71 @@ def main(argv=None):
         os.remove(tmp_save)
     print("   ok (blitz presets, spawning, victory & save verified)")
 
+    print("3a-3) phase 2 & 3 mechanics check...")
+    pg = Game(screen, seed=args.seed, asset_dir=asset_dir, sheet_path=args.sheet, level=9)
+    pg.state = "playing"
+    pg.crystals = 500
+    # Dash
+    assert pg.try_dash() is True and pg.player.dash_cd > 0.0
+    assert pg.try_dash() is False  # cooldown active
+    # Pickaxe strike & stun
+    slime = Enemy("green", pg.player.x + 0.8, pg.player.y, 1.0)
+    pg.enemies.append(slime)
+    assert pg.try_strike() is True and slime.stun_t > 0.0 and slime.hp < slime.max_hp
+    # Crystal node regrowth
+    old_n = len(pg.world.nodes)
+    regrown = pg.world.spawn_crystal_node(pg.rng)
+    assert regrown is not None and len(pg.world.nodes) == old_n + 1
+    # New towers: tesla, harvester, wall + aura buff
+    cx, cy = pg.world.core
+    pg.try_build("tesla", cx + 2, cy)
+    pg.try_build("harvester", cx - 2, cy)
+    pg.try_build("wall", cx, cy + 2)
+    t_tesla = pg.tower_at(cx + 2, cy)
+    t_harv = pg.tower_at(cx - 2, cy)
+    t_wall = pg.tower_at(cx, cy + 2)
+    assert t_tesla and t_harv and t_wall
+    # Harvester grants crystals
+    c_before = pg.crystals
+    t_harv.cooldown = 0.0
+    t_harv.update(DT, pg)
+    assert pg.crystals > c_before
+    # Tesla chain lightning hits multiple enemies and ignores armor
+    e1 = Enemy("armored", cx + 2.5, cy + 1.0, 1.0)
+    e2 = Enemy("green", cx + 3.0, cy + 1.5, 1.0)
+    hp1_before, hp2_before = e1.hp, e2.hp
+    pg.enemies = [e1, e2]
+    pg.cast_lightning(t_tesla, e1)
+    assert e1.hp < hp1_before and e2.hp < hp2_before and len(pg.arcs) == 1
+    # Armored resists arrow damage
+    e_arm = Enemy("armored", 5, 5, 1.0)
+    e_arm.hit(20, pg, dmg_type="arrow")
+    assert e_arm.hp == e_arm.max_hp - 10
+    # Splitter spawns 2 minis on death
+    e_sp = Enemy("splitter", pg.player.x + 1.0, pg.player.y + 1.0, 1.0)
+    pg.enemies = [e_sp]
+    e_sp.hit(999, pg)
+    assert sum(1 for e in pg.enemies if e.kind == "mini") == 2
+    # Healer restores nearby ally HP
+    ally = Enemy("green", 10.0, 10.0, 1.0)
+    ally.hp = 10
+    healer = Enemy("healer", 10.5, 10.0, 1.0)
+    pg.enemies = [ally, healer]
+    pg.healer_pulse(healer)
+    assert ally.hp > 10
+    # Aura buff
+    pg.player.x, pg.player.y = t_tesla.x + 0.5, t_tesla.y + 0.5
+    pg.update(DT)
+    assert t_tesla.buffed is True
+    # Camera zoom clamping + draw
+    pg.handle_event(pygame.event.Event(pygame.MOUSEWHEEL, y=10))
+    assert pg.zoom == 1.45
+    pg.draw()
+    pg.handle_event(pygame.event.Event(pygame.MOUSEWHEEL, y=-20))
+    assert pg.zoom == 0.75
+    pg.draw()
+    print("   ok (dash, strike, regrowth, aura, tesla, harvester, wall, healer, armored, splitter, zoom)")
+
     print("3b) audio: music switching, SFX loading, mute, jingles...")
     ag = Game(screen, seed=args.seed, asset_dir=asset_dir, sheet_path=args.sheet)
     assert ag.audio.enabled, "mixer failed under the dummy audio driver"
