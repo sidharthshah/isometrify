@@ -25,10 +25,11 @@ import settings as S
 from settings import (
     WIDTH, HEIGHT, SLOTS, BUILD_DEFS, WORLD_SIZE, WATER, SAND, GRASS, MOSS, PATH,
     COBBLE, STONE, WASTE, HALF_W, HALF_H, MINE_RANGE, EARLY_CALL_BONUS, DASH_COOLDOWN,
+    ENEMY_DEFS, SLIME_COLORS,
 )
 from levels import (
     LEVELS, DIFFICULTIES, DIFFICULTY_META, levels_for_difficulty,
-    MODE_CAMPAIGN, MODE_BLITZ, BLITZ_PRESETS,
+    MODE_CAMPAIGN, MODE_BLITZ, BLITZ_PRESETS, level_wave_recipe,
 )
 from ui import (
     draw_text, text_width, render_text, panel, bar, draw_sprite, skin_panel, button_skin,
@@ -282,6 +283,9 @@ class HUD:
             bar(ov, pygame.Rect(r.x + 18, r.y + 40, r.w - 36, 12), frac, col, border=(8, 12, 24, 190))
             draw_text(ov, "ENTER: call wave early  (+%d crystals)" % EARLY_CALL_BONUS,
                       (r.x + 18, r.y + 57), 16, (176, 188, 220))
+            # upcoming wave composition preview strip
+            if g.state in ("playing", "paused"):
+                self._draw_wave_preview(ov, g, frames, r)
         else:
             remaining = len(g.enemies) + len(g.pending)
             total = max(1, g.wave_total)
@@ -307,6 +311,45 @@ class HUD:
                       anchor="midleft", bold=True)
             bar(ov, pygame.Rect(br.x + 126, br.y + 8, br.w - 138, 14), boss.hp / boss.max_hp,
                 (196, 110, 240), border=(10, 14, 26, 200))
+
+    def _draw_wave_preview(self, ov, g, frames, wave_rect):
+        next_wave = g.wave + 1
+        counts, _hp_mult, _flav = level_wave_recipe(g.level_def, next_wave)
+        order = ("green", "purple", "splitter", "armored", "healer", "brute", "king")
+        items = [(k, counts[k]) for k in order if counts.get(k, 0) > 0]
+        if not items:
+            return
+        has_boss = counts.get("king", 0) > 0
+        label = "NEXT WAVE:"
+        label_w = text_width(label, 14, True)
+        chip_gap = 8
+        chip_ws = []
+        for k, cnt in items:
+            txt = "×%d" % cnt
+            chip_ws.append(26 + text_width(txt, 14, True) + 10)
+        total_w = max(210, 16 + label_w + 10 + sum(chip_ws) + chip_gap * (len(items) - 1) + 14)
+        pr = pygame.Rect(wave_rect.centerx - total_w // 2, wave_rect.bottom + 6, total_w, 34)
+        skin_panel(
+            ov, pr,
+            variant="purple" if has_boss else "navy",
+            accent=(196, 120, 240) if has_boss else None,
+            accent_width=2,
+            shadow=False,
+        )
+        draw_text(ov, label, (pr.x + 14, pr.centery - 1), 14,
+                  (240, 210, 255) if has_boss else UI_MUTED, anchor="midleft", bold=True)
+        cx = pr.x + 14 + label_w + 10
+        for (k, cnt), cw in zip(items, chip_ws):
+            chip = pygame.Rect(cx, pr.y + 5, cw, 24)
+            base_col = SLIME_COLORS.get(k, ((180, 190, 210),))[0]
+            pygame.draw.rect(ov, (12, 16, 30, 210), chip, border_radius=7)
+            pygame.draw.rect(ov, (*base_col, 140), chip, 1, border_radius=7)
+            spr_name = "%s_1" % ENEMY_DEFS[k]["prefix"]
+            if spr_name in frames:
+                draw_sprite(ov, frames[spr_name], (chip.x + 13, chip.centery), size=20)
+            draw_text(ov, "×%d" % cnt, (chip.x + 25, chip.centery - 1), 14,
+                      UI_TEXT if k != "king" else UI_GOLD, anchor="midleft", bold=True)
+            cx += cw + chip_gap
 
     # ----------------------------------------------------- top-right crystals
     def _draw_crystals(self, ov, g, frames):
@@ -676,7 +719,7 @@ class HUD:
         if a <= 0:
             return
         scale = 1.0 + 0.22 * max(0.0, 1.0 - t / 0.26)
-        img = render_text(b["title"], 70, b["color"], True)
+        img = render_text(b["title"], 70, b["color"], True, display=True)
         w, h = img.get_size()
         if scale > 1.01:
             img = pygame.transform.smoothscale(img, (int(w * scale), int(h * scale)))
@@ -747,8 +790,8 @@ class HUD:
         pygame.draw.rect(ov, (8, 10, 22, 188), (0, 0, WIDTH, HEIGHT))
         total_stars = sum(g.progress.values())
         max_stars = len(LEVELS) * 3
-        draw_text(ov, "CAMPAIGN", (WIDTH // 2 + 3, 36 + 4), 68, (8, 10, 22), anchor="midtop", bold=True)
-        draw_text(ov, "CAMPAIGN", (WIDTH // 2, 36), 68, UI_AMBER, anchor="midtop", bold=True)
+        draw_text(ov, "CAMPAIGN", (WIDTH // 2 + 3, 36 + 4), 68, (8, 10, 22), anchor="midtop", bold=True, display=True)
+        draw_text(ov, "CAMPAIGN", (WIDTH // 2, 36), 68, UI_AMBER, anchor="midtop", bold=True, display=True)
         draw_text(ov, "24 levels across Easy, Medium & Hard   ·   Stars: %d / %d" % (total_stars, max_stars),
                   (WIDTH // 2, 104), 19, (200, 214, 242), anchor="midtop")
 
@@ -853,8 +896,8 @@ class HUD:
 
     def _draw_blitz_select(self, ov, g, frames):
         pygame.draw.rect(ov, (8, 10, 22, 188), (0, 0, WIDTH, HEIGHT))
-        draw_text(ov, "BLITZ MODE", (WIDTH // 2 + 3, 52 + 4), 76, (8, 10, 22), anchor="midtop", bold=True)
-        draw_text(ov, "BLITZ MODE", (WIDTH // 2, 52), 76, UI_CYAN, anchor="midtop", bold=True)
+        draw_text(ov, "BLITZ MODE", (WIDTH // 2 + 3, 52 + 4), 76, (8, 10, 22), anchor="midtop", bold=True, display=True)
+        draw_text(ov, "BLITZ MODE", (WIDTH // 2, 52), 76, UI_CYAN, anchor="midtop", bold=True, display=True)
         draw_text(ov, "Survive the countdown against non-stop escalating slimes",
                   (WIDTH // 2, 134), 21, (200, 214, 242), anchor="midtop")
 
@@ -882,7 +925,7 @@ class HUD:
             draw_text(ov, meta["label"], (rect.centerx, rect.y + 24), 26, meta["color"],
                       anchor="midtop", bold=True)
             draw_text(ov, _fmt_clock(bp.duration), (rect.centerx, rect.y + 62), 54, UI_TEXT,
-                      anchor="midtop", bold=True)
+                      anchor="midtop", bold=True, display=True)
 
             for s in range(3):
                 self._draw_star(ov, rect.centerx + (s - 1) * 28, rect.y + 132, 10, filled=(s < stars))
@@ -926,10 +969,10 @@ class HUD:
         state = g.state
         if state == "title":
             pygame.draw.rect(ov, (9, 11, 22, 130), (0, 0, WIDTH, HEIGHT))
-            draw_text(ov, "ISOMETRIFY", (WIDTH // 2 + 5, 86 + 6), 136, (10, 12, 26), anchor="midtop", bold=True)
-            draw_text(ov, "ISOMETRIFY", (WIDTH // 2, 86), 136, UI_AMBER, anchor="midtop", bold=True)
+            draw_text(ov, "ISOMETRIFY", (WIDTH // 2 + 5, 86 + 6), 136, (10, 12, 26), anchor="midtop", bold=True, display=True)
+            draw_text(ov, "ISOMETRIFY", (WIDTH // 2, 86), 136, UI_AMBER, anchor="midtop", bold=True, display=True)
             draw_text(ov, "C R Y S T A L   D E F E N S E", (WIDTH // 2, 204), 30, UI_CYAN,
-                      anchor="midtop", bold=True)
+                      anchor="midtop", bold=True, display=True)
             draw_text(ov, "Campaign (24 Levels)  ·  Blitz (Timed Survival)", (WIDTH // 2, 240), 22,
                       (200, 212, 240), anchor="midtop")
 
@@ -977,7 +1020,7 @@ class HUD:
         elif state == "paused":
             pygame.draw.rect(ov, (8, 10, 22, 176), (0, 0, WIDTH, HEIGHT))
             draw_text(ov, "PAUSED", (WIDTH // 2, 160), 112, UI_TEXT, anchor="midtop", bold=True,
-                      shadow=(6, 8, 16))
+                      shadow=(6, 8, 16), display=True)
             if g.mode == MODE_BLITZ:
                 dmeta = DIFFICULTY_META[g.blitz_diff]
                 draw_text(ov, "BLITZ · %s  (%s LEFT)" % (dmeta["label"], _fmt_clock(g.blitz_remaining)),
@@ -1023,8 +1066,8 @@ class HUD:
                     sub = "%s (%s) — survived %s of %s." % (
                         g.blitz_preset.name, dmeta["label"],
                         _fmt_clock(g.blitz_elapsed), _fmt_clock(g.blitz_preset.duration))
-                draw_text(ov, title, (WIDTH // 2 + 4, 96 + 5), 92, (8, 10, 20), anchor="midtop", bold=True)
-                draw_text(ov, title, (WIDTH // 2, 96), 92, col, anchor="midtop", bold=True)
+                draw_text(ov, title, (WIDTH // 2 + 4, 96 + 5), 92, (8, 10, 20), anchor="midtop", bold=True, display=True)
+                draw_text(ov, title, (WIDTH // 2, 96), 92, col, anchor="midtop", bold=True, display=True)
                 draw_text(ov, sub, (WIDTH // 2, 192), 23, (214, 224, 246), anchor="midtop")
                 if won:
                     for s in range(3):
@@ -1067,8 +1110,8 @@ class HUD:
                 pygame.draw.rect(ov, (22, 8, 14, 176), (0, 0, WIDTH, HEIGHT))
                 title, col = "THE CAMP FELL", UI_RED
                 sub = "%s (%s) fell on wave %d of %d." % (lv.name, dmeta["label"], max(1, g.wave), g.waves_to_win)
-            draw_text(ov, title, (WIDTH // 2 + 4, 96 + 5), 92, (8, 10, 20), anchor="midtop", bold=True)
-            draw_text(ov, title, (WIDTH // 2, 96), 92, col, anchor="midtop", bold=True)
+            draw_text(ov, title, (WIDTH // 2 + 4, 96 + 5), 92, (8, 10, 20), anchor="midtop", bold=True, display=True)
+            draw_text(ov, title, (WIDTH // 2, 96), 92, col, anchor="midtop", bold=True, display=True)
             draw_text(ov, sub, (WIDTH // 2, 192), 23, (214, 224, 246), anchor="midtop")
 
             if won:

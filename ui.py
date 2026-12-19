@@ -39,38 +39,68 @@ _MULT = {}
 # ----------------------------------------------------------------------------
 # Fonts & text
 # ----------------------------------------------------------------------------
-def font(size, bold=False):
-    key = (size, bold)
+_FONT_CACHE_PATHS = {}
+
+
+def _resolve_ui_font(bold=False):
+    """Find a crisp, readable sans-serif UI font (cross-platform fallbacks)."""
+    key = bool(bold)
+    if key in _FONT_CACHE_PATHS:
+        return _FONT_CACHE_PATHS[key]
+    candidates = ("trebuchetms", "verdana", "dejavusans", "liberationsans", "arial")
+    for name in candidates:
+        path = pygame.font.match_font(name, bold=bold)
+        if path:
+            _FONT_CACHE_PATHS[key] = (path, True)
+            return _FONT_CACHE_PATHS[key]
+    if os.path.exists(FONT_PATH):
+        _FONT_CACHE_PATHS[key] = (FONT_PATH, False)
+        return _FONT_CACHE_PATHS[key]
+    _FONT_CACHE_PATHS[key] = (None, False)
+    return _FONT_CACHE_PATHS[key]
+
+
+def font(size, bold=False, display=False):
+    key = (size, bold, display)
     f = _FONTS.get(key)
     if f is None:
-        if os.path.exists(FONT_PATH):
-            # Kenney Mini Square is wider/taller than pygame's default font at
-            # the same nominal size; 0.78 keeps our existing layout metrics.
-            f = pygame.font.Font(FONT_PATH, max(6, int(round(size * 0.78))))
+        if display and os.path.exists(FONT_PATH):
+            f = pygame.font.Font(FONT_PATH, max(8, int(round(size * 0.78))))
+            f.set_bold(bold)
+            _FONTS[key] = f
+            return f
+        path, is_readable_ttf = _resolve_ui_font(bold=bold)
+        if path:
+            # Trebuchet MS / system sans fonts are much clearer at smaller pixel sizes
+            # than the blocky Kenney Mini Square font; 0.88 keeps layout metrics crisp.
+            scale = 0.88 if is_readable_ttf else 0.78
+            f = pygame.font.Font(path, max(8, int(round(size * scale))))
+            if bold and not is_readable_ttf:
+                f.set_bold(True)
         else:
             f = pygame.font.Font(None, size)
-        f.set_bold(bold)
+            f.set_bold(bold)
         _FONTS[key] = f
     return f
 
 
-def render_text(s, size, color, bold=False):
-    key = (s, size, color, bold)
+def render_text(s, size, color, bold=False, display=False):
+    key = (s, size, color, bold, display)
     img = _TEXTS.get(key)
     if img is None:
         if len(_TEXTS) > 1200:
             _TEXTS.clear()
-        img = font(size, bold).render(s, True, color)
+        img = font(size, bold, display=display).render(s, True, color)
         _TEXTS[key] = img
     return img
 
 
 def draw_text(surf, s, pos, size=18, color=UI_TEXT, anchor="topleft", bold=False,
-              shadow=None, alpha=255):
-    img = render_text(s, size, color, bold)
+              shadow=None, alpha=255, display=False):
+    img = render_text(s, size, color, bold, display=display)
     rect = img.get_rect(**{anchor: (round(pos[0]), round(pos[1]))})
     if shadow is not None:
-        sh = render_text(s, size, shadow, bold)
+        sh = render_text(s, size, shadow, bold, display=display)
         if alpha < 255:
             sh = sh.copy()
             sh.set_alpha(alpha)
@@ -82,8 +112,8 @@ def draw_text(surf, s, pos, size=18, color=UI_TEXT, anchor="topleft", bold=False
     return rect
 
 
-def text_width(s, size, bold=False):
-    return font(size, bold).size(s)[0]
+def text_width(s, size, bold=False, display=False):
+    return font(size, bold, display=display).size(s)[0]
 
 
 # ----------------------------------------------------------------------------
