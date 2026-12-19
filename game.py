@@ -66,9 +66,15 @@ KEY_S_DOWN = (pygame.K_s, pygame.K_DOWN)
 
 class Game:
     def __init__(self, screen, seed=None, asset_dir=None, use_png=False, sheet_path=None,
-                 level=None, save_path=None, mode=MODE_CAMPAIGN, blitz_diff="easy"):
+                 level=None, save_path=None, mode=MODE_CAMPAIGN, blitz_diff="easy",
+                 debug=False):
         self.screen = screen
         self.seed = seed
+        self.debug = bool(debug)
+        self.fps_display = 0.0
+        self.frame_ms = 0.0
+        self._fps_accum = 0.0
+        self._fps_frames = 0
         self.save_path = save_path
         full = load_full_progress(save_path)
         self.progress = full["stars"]
@@ -698,6 +704,10 @@ class Game:
 
     def _key_down(self, k):
         st = self.state
+        if k == pygame.K_F3:
+            self.debug = not self.debug
+            self.audio.play("ui_click", volume=0.6)
+            return
         if k == pygame.K_m:
             muted = self.audio.toggle_mute()
             if st != "title":
@@ -1751,6 +1761,14 @@ class Game:
     # ================================================================= update
     def update(self, dt):
         self.anim_time += dt
+        if dt > 0.0:
+            self._fps_accum += dt
+            self._fps_frames += 1
+            if self._fps_accum >= 0.25:
+                self.fps_display = self._fps_frames / self._fps_accum
+                self.frame_ms = (self._fps_accum / self._fps_frames) * 1000.0
+                self._fps_accum = 0.0
+                self._fps_frames = 0
         self.hud.update(dt)
         if self.state == "playing":
             self.update_playing(dt)

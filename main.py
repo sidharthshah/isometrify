@@ -31,6 +31,8 @@ def main(argv=None):
     parser.add_argument("--blitz-diff", choices=("easy", "medium", "hard"), default="easy",
                         help="blitz difficulty preset")
     parser.add_argument("--seed", type=int, default=None, help="world seed")
+    parser.add_argument("--debug", action="store_true",
+                        help="show FPS and performance debug overlay (toggle with F3)")
     parser.add_argument("--no-assets", action="store_true",
                         help="do not export assets/spritesheet*.png|json at boot")
     parser.add_argument("--use-png", action="store_true",
@@ -48,7 +50,7 @@ def main(argv=None):
     asset_dir = None if args.no_assets else os.path.join(HERE, "assets")
     game = Game(screen, seed=args.seed, asset_dir=asset_dir, use_png=args.use_png,
                 sheet_path=args.sheet, level=args.level, mode=args.mode,
-                blitz_diff=args.blitz_diff)
+                blitz_diff=args.blitz_diff, debug=args.debug)
     if args.mode == "blitz":
         game.start_blitz(args.blitz_diff, seed=args.seed)
     elif args.level is not None:

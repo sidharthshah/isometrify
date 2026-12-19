@@ -252,6 +252,32 @@ class HUD:
             ov.fill((0, 0, 0, 0))
             self._draw_state_overlay(ov, g, frames)
             g.screen.blit(ov, (0, 0))
+        # pass 3: optional debug performance overlay (F3 or --debug)
+        if g.debug:
+            ov.fill((0, 0, 0, 0))
+            self._draw_debug(ov, g)
+            g.screen.blit(ov, (0, 0))
+
+    def _draw_debug(self, ov, g):
+        fps = g.fps_display
+        fps_col = UI_GREEN if fps >= 55 else (UI_AMBER if fps >= 35 else UI_RED)
+        lines = [
+            ("FPS: %d  (%.1f ms)" % (int(round(fps)), g.frame_ms), fps_col),
+            ("Entities: %d slimes · %d towers" % (len(g.enemies), len(g.towers)), UI_TEXT),
+            ("FX: %d proj · %d part · %d arcs" % (len(g.arrows) + len(g.shells), len(g.particles), len(g.arcs)), UI_MUTED),
+            ("Nodes: %d (respawn %d)" % (len(g.world.nodes), len(g.node_respawn_queue)), UI_MUTED),
+            ("Seed: %s  ·  Zoom: %d%%" % (g.world_seed, int(round(g.zoom * 100))), UI_MUTED),
+            ("State: %s / %s  ·  F3 toggle" % (g.state, g.mode), UI_CYAN),
+        ]
+        w = 270
+        h = 14 + len(lines) * 18 + 6
+        rect = pygame.Rect(WIDTH - PAD - w, HEIGHT - PAD - h, w, h)
+        pygame.draw.rect(ov, (10, 14, 26, 212), rect, border_radius=8)
+        pygame.draw.rect(ov, (80, 108, 160, 180), rect, 1, border_radius=8)
+        y = rect.y + 8
+        for txt, col in lines:
+            draw_text(ov, txt, (rect.x + 12, y), 13, col, bold=(col is fps_col))
+            y += 18
 
     # ----------------------------------------------------------- top-left core
     def _draw_core(self, ov, g, frames):
