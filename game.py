@@ -15,8 +15,14 @@ from settings import (
     START_CRYSTALS, CORE_HP, FIRST_BUILD_TIME, BUILD_TIME, REPAIR_COST, REPAIR_AMOUNT,
     EARLY_CALL_BONUS, WAVES_TO_WIN, MINE_RANGE, MINE_HIT_TIME, CRYSTAL_PER_HIT,
     WATER_ANIM_CYCLE, WATER_ANIM_STEPS,
-    wave_recipe, wave_flavour, wave_bonus,
+    wave_bonus,
     UI_BG, UI_TEXT, UI_MUTED, UI_AMBER, UI_CYAN, UI_GREEN, UI_RED, UI_GOLD,
+)
+from levels import (
+    LEVELS, DIFFICULTIES, DIFFICULTY_META, LevelDef,
+    MODE_CAMPAIGN, MODE_BLITZ, BLITZ_PRESETS, blitz_stage_info, blitz_boss_times,
+    get_level, levels_for_difficulty, level_wave_recipe,
+    calc_stars, load_full_progress, save_full_progress,
 )
 from spritesheet import get_sheet, make_flash
 from world import World, INF
@@ -50,9 +56,33 @@ KEY_S_DOWN = (pygame.K_s, pygame.K_DOWN)
 
 
 class Game:
-    def __init__(self, screen, seed=None, asset_dir=None, use_png=False, sheet_path=None):
+    def __init__(self, screen, seed=None, asset_dir=None, use_png=False, sheet_path=None,
+                 level=None, save_path=None, mode=MODE_CAMPAIGN, blitz_diff="easy"):
         self.screen = screen
         self.seed = seed
+        self.save_path = save_path
+        full = load_full_progress(save_path)
+        self.progress = full["stars"]
+        self.blitz_progress = full["blitz"]
+        self.mode = mode if mode in (MODE_CAMPAIGN, MODE_BLITZ) else MODE_CAMPAIGN
+        self.blitz_diff = blitz_diff if blitz_diff in BLITZ_PRESETS else "easy"
+        self.blitz_preset = BLITZ_PRESETS[self.blitz_diff]
+        self.blitz_elapsed = 0.0
+        self.blitz_remaining = self.blitz_preset.duration
+        self.blitz_spawn_t = 0.0
+        self.blitz_trickle_t = 0.0
+        self.blitz_tier = 1
+        self.blitz_tier_label = "SKIRMISH"
+        self.blitz_boss_queue = []
+        self.blitz_new_best = False
+        self.level_def = get_level(level) if level is not None else LEVELS[0]
+        self.select_diff = self.level_def.difficulty
+        self.select_idx = levels_for_difficulty(self.select_diff).index(self.level_def)
+        self.last_stars = 0
+        self.waves_to_win = self.level_def.waves
+        self.first_build_time = self.level_def.first_build_time
+        self.build_time = self.level_def.build_time
+        self.enemy_speed_mult = self.level_def.enemy_speed_mult
         if not pygame.font.get_init():
             pygame.font.init()
         self.sheet = get_sheet(asset_dir, use_png=use_png, sheet_path=sheet_path)
@@ -84,7 +114,7 @@ class Game:
         self.tower_stamp = 0
         self._load_cursors()
         self.rng = random.Random(seed)
-        self.new_game(seed=seed, keep_state=True)
+        self.new_game(seed=seed, keep_state=True, level=self.level_def)
         self.state = "title"
         self.snap_camera()
 
@@ -133,7 +163,7 @@ class Game:
         if not self.cursors:
             return
         want = "arrow"
-        if self.state in ("title", "victory", "gameover", "paused"):
+        if self.state in ("title", "level_select", "blitz_select", "victory", "gameover", "paused"):
             want = "hand"
         elif self.state == "playing":
             hud = self.hud
@@ -152,11 +182,162 @@ class Game:
                 pass
 
     # =============================================================== new game
-    def new_game(self, seed=None, keep_state=False):
-        world_seed = seed if seed is not None else self.rng.randrange(1 << 30)
-        self.world = World(WORLD_SIZE, random.Random(world_seed))
-        self.rng = random.Random(world_seed + 7919)
-        self.world_seed = world_seed
+    def _selected_level_def(self) -> LevelDef:
+        lvl_list = levels_for_difficulty(self.select_diff)
+        idx = max(0, min(self.select_idx, len(lvl_list) - 1))
+        return lvl_list[idx]
+
+    def set_select_difficulty(self, diff):
+        if diff not in DIFFICULTIES:
+            return
+        self.select_diff = diff
+        lvl_list = levels_for_difficulty(diff)
+        self.select_idx = max(0, min(self.select_idx, len(lvl_list) - 1))
+
+    def open_level_select(self, difficulty=None):
+        self.audio.play("ui_switch")
+        if difficulty is not None and difficulty in DIFFICULTIES:
+            self.select_diff = difficulty
+            self.select_idx = 0
+        else:
+            self.select_diff = self.level_def.difficulty
+            lvl_list = levels_for_difficulty(self.select_diff)
+            try:
+                self.select_idx = lvl_list.index(self.level_def)
+            except ValueError:
+                self.select_idx = 0
+        self.state = "level_select"
+        self.keys.clear()
+        self.mouse_held = False
+        self.space_held = False
+
+    def go_to_main_menu(self):
+        self.audio.play("ui_switch")
+        self.selected_tower = None
+        self.player.mining = False
+        self.keys.clear()
+        self.mouse_held = False
+        self.space_held = False
+        self.state = "title"
+        self.snap_camera()
+
+    def open_blitz_select(self, difficulty=None):
+        self.audio.play("ui_switch")
+        if difficulty is not None and difficulty in BLITZ_PRESETS:
+            self.blitz_diff = difficulty
+        self.state = "blitz_select"
+        self.keys.clear()
+        self.mouse_held = False
+        self.space_held = False
+
+    def start_level(self, level_id):
+        self.mode = MODE_CAMPAIGN
+        lv = level_id if isinstance(level_id, LevelDef) else get_level(level_id)
+        self.select_diff = lv.difficulty
+        self.select_idx = levels_for_difficulty(lv.difficulty).index(lv)
+        self.new_game(keep_state=True, level=lv)
+        self.keys.clear()
+        self.mouse_held = False
+        self.space_held = False
+        self.start_run()
+
+    def start_blitz(self, difficulty=None, seed=None):
+        self.mode = MODE_BLITZ
+        if difficulty is not None and difficulty in BLITZ_PRESETS:
+            self.blitz_diff = difficulty
+        self.blitz_preset = BLITZ_PRESETS[self.blitz_diff]
+        self.new_game(seed=seed, keep_state=True)
+        self.keys.clear()
+        self.mouse_held = False
+        self.space_held = False
+        self.start_run()
+
+    def _record_blitz_result(self, cleared):
+        diff = self.blitz_diff
+        prev = self.blitz_progress.get(diff, {"cleared": False, "best_time": 0.0, "best_stars": 0})
+        survived = min(self.blitz_preset.duration, self.blitz_elapsed)
+        stars = calc_stars(self.core_hp, self.core_max) if cleared else 0
+        self.last_stars = stars
+        new_best = False
+        if cleared:
+            if not prev["cleared"] or stars > prev["best_stars"]:
+                new_best = True
+            self.blitz_progress[diff] = {
+                "cleared": True,
+                "best_time": self.blitz_preset.duration,
+                "best_stars": max(prev["best_stars"], stars),
+            }
+        else:
+            if not prev["cleared"] and survived > prev["best_time"]:
+                new_best = True
+            self.blitz_progress[diff] = {
+                "cleared": prev["cleared"],
+                "best_time": max(prev["best_time"], survived),
+                "best_stars": prev["best_stars"],
+            }
+        self.blitz_new_best = new_best
+        save_full_progress(self.progress, self.blitz_progress, self.save_path)
+
+    def start_next_level(self):
+        if self.level_def.id < len(LEVELS):
+            self.start_level(self.level_def.id + 1)
+        else:
+            self.open_level_select("hard")
+
+    def new_game(self, seed=None, keep_state=False, level=None):
+        if level is not None:
+            self.mode = MODE_CAMPAIGN
+            self.level_def = level if isinstance(level, LevelDef) else get_level(level)
+
+        if self.mode == MODE_BLITZ:
+            bp = BLITZ_PRESETS[self.blitz_diff]
+            self.blitz_preset = bp
+            world_seed = seed if seed is not None else random.randrange(1 << 30)
+            self.world = World(
+                WORLD_SIZE,
+                random.Random(world_seed),
+                portal_count=bp.portal_count,
+                node_count=bp.node_count,
+            )
+            self.rng = random.Random(world_seed + 7919)
+            self.world_seed = world_seed
+            start_crystals = bp.start_crystals
+            core_hp = bp.core_hp
+            self.waves_to_win = 0
+            self.first_build_time = 0.0
+            self.build_time = 0.0
+            self.enemy_speed_mult = bp.enemy_speed_mult
+            self.blitz_elapsed = 0.0
+            self.blitz_remaining = bp.duration
+            self.blitz_spawn_t = 4.5
+            self.blitz_trickle_t = bp.trickle_interval
+            self.blitz_tier = 1
+            self.blitz_tier_label = "SKIRMISH"
+            self.blitz_boss_queue = list(blitz_boss_times(bp))
+            self.blitz_new_best = False
+        else:
+            lv = self.level_def
+            world_seed = seed if seed is not None else lv.seed
+            self.world = World(
+                WORLD_SIZE,
+                random.Random(world_seed),
+                archetype=lv.archetype,
+                landmark=lv.landmark,
+                node_layout=lv.node_layout,
+                portal_count=lv.portal_count,
+                node_count=lv.node_count,
+                pond_chance=lv.pond_chance,
+            )
+            self.rng = random.Random(world_seed + 7919)
+            self.world_seed = world_seed
+            start_crystals = lv.start_crystals
+            core_hp = lv.core_hp
+            self.waves_to_win = lv.waves
+            self.first_build_time = lv.first_build_time
+            self.build_time = lv.build_time
+            self.enemy_speed_mult = lv.enemy_speed_mult
+
+        self.last_stars = 0
 
         # find a clear starting spot close to the core
         cx, cy = self.world.core
@@ -178,19 +359,19 @@ class Game:
         self.particles = []
         self.floats = []
 
-        self.crystals = START_CRYSTALS
+        self.crystals = start_crystals
         self.crystals_mined = 0
         self.kills = 0
         self.towers_built = 0
         self.waves_cleared = 0
         self.play_time = 0.0
-        self.core_hp = CORE_HP
-        self.core_max = CORE_HP
+        self.core_hp = core_hp
+        self.core_max = core_hp
         self.core_flash = 0.0
 
         self.wave = 0
-        self.phase = "build"
-        self.phase_t = FIRST_BUILD_TIME
+        self.phase = "blitz" if self.mode == MODE_BLITZ else "build"
+        self.phase_t = self.first_build_time
         self.wave_t = 0.0
         self.pending = []
         self.wave_total = 0
@@ -219,11 +400,28 @@ class Game:
     def start_run(self):
         self.audio.play("ui_click")
         self.state = "playing"
+        if self.mode == MODE_BLITZ:
+            bp = self.blitz_preset
+            dmeta = DIFFICULTY_META[bp.difficulty]
+            mins, secs = divmod(int(bp.duration), 60)
+            self.phase = "blitz"
+            self.hud.show_banner(
+                "BLITZ · %s" % dmeta["label"],
+                "Survive %d:%02d  ·  %d portals  ·  non-stop rush" % (mins, secs, len(self.world.portals)),
+                color=dmeta["color"], life=2.6,
+            )
+            self.hud.add_notice("Mine & build fast! Passive crystals enabled",
+                                color=UI_CYAN, icon="icon_crystal", life=4.2)
+            return
+        lv = self.level_def
+        dmeta = DIFFICULTY_META[lv.difficulty]
         self.phase = "build"
-        self.phase_t = FIRST_BUILD_TIME
-        self.hud.show_banner("DEFEND THE CAMP",
-                             "Mine crystals  ·  build towers  ·  survive %d waves" % WAVES_TO_WIN,
-                             color=UI_AMBER, life=2.8)
+        self.phase_t = self.first_build_time
+        self.hud.show_banner(
+            "LVL %d · %s" % (lv.id, lv.name.upper()),
+            "%s  ·  %d portals  ·  survive %d waves" % (dmeta["label"], len(self.world.portals), self.waves_to_win),
+            color=dmeta["color"], life=2.8,
+        )
         self.hud.add_notice("Mine crystal nodes with SPACE / LMB", color=UI_CYAN,
                             icon="icon_crystal", life=4.5)
 
@@ -232,7 +430,7 @@ class Game:
         self.endless = True
         self.state = "playing"
         self.phase = "build"
-        self.phase_t = BUILD_TIME
+        self.phase_t = self.build_time
         self.hud.add_notice("Endless waves unlocked!", color=UI_GOLD, icon="icon_skull", life=3.6)
 
     # ================================================================= input
@@ -268,10 +466,55 @@ class Game:
                                     color=UI_MUTED if muted else UI_CYAN, life=2.0)
             return
         if st == "title":
-            if k in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
-                self.start_run()
+            if k in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE, pygame.K_c):
+                self.open_level_select()
+            elif k == pygame.K_b:
+                self.open_blitz_select()
             elif k == pygame.K_ESCAPE:
                 self.running = False
+            return
+        if st == "blitz_select":
+            if k == pygame.K_ESCAPE:
+                self.audio.play("ui_switch")
+                self.state = "title"
+            elif k in (pygame.K_LEFT, pygame.K_a, pygame.K_q):
+                ci = (DIFFICULTIES.index(self.blitz_diff) - 1) % len(DIFFICULTIES)
+                self.audio.play("ui_click", volume=0.7)
+                self.blitz_diff = DIFFICULTIES[ci]
+            elif k in (pygame.K_RIGHT, pygame.K_d, pygame.K_e, pygame.K_TAB):
+                ci = (DIFFICULTIES.index(self.blitz_diff) + 1) % len(DIFFICULTIES)
+                self.audio.play("ui_click", volume=0.7)
+                self.blitz_diff = DIFFICULTIES[ci]
+            elif k in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                self.start_blitz(self.blitz_diff)
+            return
+        if st == "level_select":
+            lvl_list = levels_for_difficulty(self.select_diff)
+            if k == pygame.K_ESCAPE:
+                self.audio.play("ui_switch")
+                self.state = "title"
+            elif k in (pygame.K_TAB, pygame.K_e):
+                ci = (DIFFICULTIES.index(self.select_diff) + 1) % len(DIFFICULTIES)
+                self.audio.play("ui_switch")
+                self.set_select_difficulty(DIFFICULTIES[ci])
+            elif k == pygame.K_q:
+                ci = (DIFFICULTIES.index(self.select_diff) - 1) % len(DIFFICULTIES)
+                self.audio.play("ui_switch")
+                self.set_select_difficulty(DIFFICULTIES[ci])
+            elif k in (pygame.K_RIGHT, pygame.K_d):
+                self.audio.play("ui_click", volume=0.6)
+                self.select_idx = (self.select_idx + 1) % len(lvl_list)
+            elif k in (pygame.K_LEFT, pygame.K_a):
+                self.audio.play("ui_click", volume=0.6)
+                self.select_idx = (self.select_idx - 1) % len(lvl_list)
+            elif k in (pygame.K_DOWN, pygame.K_s):
+                self.audio.play("ui_click", volume=0.6)
+                self.select_idx = (self.select_idx + 4) % len(lvl_list)
+            elif k in (pygame.K_UP, pygame.K_w):
+                self.audio.play("ui_click", volume=0.6)
+                self.select_idx = (self.select_idx - 4) % len(lvl_list)
+            elif k in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                self.start_level(self._selected_level_def())
             return
         if st == "paused":
             if k in (pygame.K_p, pygame.K_ESCAPE):
@@ -280,13 +523,38 @@ class Game:
             elif k == pygame.K_r:
                 self.audio.play("ui_switch")
                 self.new_game()
+            elif k == pygame.K_l:
+                if self.mode == MODE_BLITZ:
+                    self.open_blitz_select()
+                else:
+                    self.open_level_select()
+            elif k == pygame.K_q:
+                self.go_to_main_menu()
             return
         if st == "victory":
-            if k in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            if self.mode == MODE_BLITZ:
+                if k in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_r):
+                    self.start_blitz(self.blitz_diff)
+                elif k == pygame.K_c:
+                    self.open_level_select()
+                elif k == pygame.K_l:
+                    self.open_blitz_select()
+                elif k == pygame.K_ESCAPE:
+                    self.audio.play("ui_switch")
+                    self.state = "title"
+                return
+            if k in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_n):
+                if self.level_def.id < len(LEVELS):
+                    self.start_next_level()
+                else:
+                    self.continue_endless()
+            elif k == pygame.K_e:
                 self.continue_endless()
             elif k == pygame.K_r:
                 self.audio.play("ui_switch")
                 self.new_game()
+            elif k == pygame.K_l:
+                self.open_level_select()
             elif k == pygame.K_ESCAPE:
                 self.audio.play("ui_switch")
                 self.new_game(keep_state=True)
@@ -296,6 +564,11 @@ class Game:
             if k in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_r):
                 self.audio.play("ui_click")
                 self.new_game()
+            elif k == pygame.K_l:
+                if self.mode == MODE_BLITZ:
+                    self.open_blitz_select()
+                else:
+                    self.open_level_select()
             elif k == pygame.K_ESCAPE:
                 self.audio.play("ui_switch")
                 self.new_game(keep_state=True)
@@ -339,18 +612,106 @@ class Game:
     def _click(self, pos):
         st = self.state
         if st == "title":
-            self.start_run()
+            if self.hud.title_btn_blitz.collidepoint(pos):
+                self.open_blitz_select()
+            else:
+                self.open_level_select()
+            return
+        if st == "blitz_select":
+            hud = self.hud
+            for diff, rect in hud.bz_card_rects.items():
+                if rect.collidepoint(pos):
+                    if diff == self.blitz_diff:
+                        self.start_blitz(diff)
+                    else:
+                        self.audio.play("ui_click", volume=0.7)
+                        self.blitz_diff = diff
+                    return
+            if hud.bz_play_btn.collidepoint(pos):
+                self.start_blitz(self.blitz_diff)
+                return
+            if hud.bz_back_btn.collidepoint(pos):
+                self.audio.play("ui_switch")
+                self.state = "title"
+                return
+            return
+        if st == "level_select":
+            hud = self.hud
+            for diff, rect in hud.ls_tab_rects.items():
+                if rect.collidepoint(pos):
+                    self.audio.play("ui_switch")
+                    self.set_select_difficulty(diff)
+                    return
+            for i, rect in enumerate(hud.ls_card_rects):
+                if rect.collidepoint(pos):
+                    if i == self.select_idx:
+                        self.start_level(self._selected_level_def())
+                    else:
+                        self.audio.play("ui_click", volume=0.7)
+                        self.select_idx = i
+                    return
+            if hud.ls_play_btn.collidepoint(pos):
+                self.start_level(self._selected_level_def())
+                return
+            if hud.ls_back_btn.collidepoint(pos):
+                self.audio.play("ui_switch")
+                self.state = "title"
+                return
             return
         if st == "paused":
-            self.audio.play("ui_switch")
-            self.state = "playing"
+            if self.hud.pause_btn_menu.collidepoint(pos):
+                self.go_to_main_menu()
+            elif self.hud.pause_btn_mode.collidepoint(pos):
+                if self.mode == MODE_BLITZ:
+                    self.open_blitz_select()
+                else:
+                    self.open_level_select()
+            elif self.hud.pause_btn_restart.collidepoint(pos):
+                self.audio.play("ui_switch")
+                self.new_game()
+            else:
+                self.audio.play("ui_switch")
+                self.state = "playing"
             return
         if st == "victory":
-            self.continue_endless()
+            if self.mode == MODE_BLITZ:
+                if self.hud.end_btn_levels.collidepoint(pos):
+                    self.open_blitz_select()
+                elif self.hud.end_btn_endless.collidepoint(pos):
+                    self.open_level_select()
+                elif self.hud.end_btn_retry.collidepoint(pos):
+                    self.audio.play("ui_switch")
+                    self.state = "title"
+                else:
+                    self.start_blitz(self.blitz_diff)
+                return
+            if self.hud.end_btn_primary.collidepoint(pos):
+                if self.level_def.id < len(LEVELS):
+                    self.start_next_level()
+                else:
+                    self.continue_endless()
+            elif self.hud.end_btn_endless.collidepoint(pos):
+                if self.level_def.id < len(LEVELS):
+                    self.continue_endless()
+                else:
+                    self.audio.play("ui_switch")
+                    self.new_game(keep_state=True)
+                    self.state = "title"
+            elif self.hud.end_btn_levels.collidepoint(pos):
+                self.open_level_select()
+            elif self.hud.end_btn_retry.collidepoint(pos):
+                self.audio.play("ui_click")
+                self.new_game()
             return
         if st == "gameover":
-            self.audio.play("ui_click")
-            self.new_game()
+            if self.hud.end_btn_levels.collidepoint(pos):
+                if self.mode == MODE_BLITZ:
+                    self.open_blitz_select()
+                else:
+                    self.open_level_select()
+            else:
+                self.audio.play("ui_click")
+                self.new_game()
             return
         if st != "playing":
             return
@@ -601,12 +962,12 @@ class Game:
         self.wave = wave
         self.phase = "combat"
         self.wave_t = 0.0
-        counts, hp_mult = wave_recipe(wave)
+        counts, hp_mult, flavour = level_wave_recipe(self.level_def, wave)
         self.wave_hp_mult = hp_mult
         order = []
         for k in ("green", "purple", "brute", "king"):
             order += [k] * counts.get(k, 0)
-        interval = max(0.30, 0.60 - wave * 0.018)
+        interval = max(0.28, 0.60 - wave * 0.018)
         t = 0.25
         self.pending = []
         for k in order:
@@ -616,8 +977,8 @@ class Game:
         self.wave_total = len(order)
         colour = (220, 140, 255) if "king" in counts else (UI_RED if wave >= 5 else UI_AMBER)
         self.audio.play("wave_start")
-        self.hud.show_banner("WAVE %d" % wave, wave_flavour(wave), color=colour, life=2.5)
-        self.hud.add_notice(wave_flavour(wave), color=colour, life=3.0)
+        self.hud.show_banner("WAVE %d" % wave, flavour, color=colour, life=2.5)
+        self.hud.add_notice(flavour, color=colour, life=3.0)
 
     def spawn_enemy(self, kind):
         portals = self.world.portals
@@ -630,7 +991,8 @@ class Game:
         if self.world.solid[int(oy)][int(ox)]:
             ox, oy = portal[0] + 0.5, portal[1] + 0.5
         e = Enemy(kind, ox, oy, self.wave_hp_mult, phase=self.rng.uniform(0.0, 4.0),
-                  jitter=(self.rng.uniform(-0.15, 0.15), self.rng.uniform(-0.15, 0.15)))
+                  jitter=(self.rng.uniform(-0.15, 0.15), self.rng.uniform(-0.15, 0.15)),
+                  speed_mult=self.enemy_speed_mult)
         self.enemies.append(e)
         self.burst(portal[0] + 0.5, portal[1] + 0.5, (196, 120, 244), 9,
                    speed=48, size=2.6, life=0.5, y_off=-8)
@@ -648,7 +1010,12 @@ class Game:
         self.hud.pulse_crystals()
         self.hud.add_notice("Wave %d cleared  +%d crystals" % (self.wave, bonus),
                             color=UI_GREEN, icon="icon_crystal", life=3.6)
-        if self.wave >= WAVES_TO_WIN and not self.endless:
+        if self.wave >= self.waves_to_win and not self.endless:
+            stars = calc_stars(self.core_hp, self.core_max)
+            self.last_stars = stars
+            if stars > self.progress.get(self.level_def.id, 0):
+                self.progress[self.level_def.id] = stars
+                save_full_progress(self.progress, self.blitz_progress, self.save_path)
             self.audio.play("victory")
             self.state = "victory"
             self.selected_tower = None
@@ -656,7 +1023,7 @@ class Game:
             return
         self.audio.play("wave_clear")
         self.phase = "build"
-        self.phase_t = BUILD_TIME
+        self.phase_t = self.build_time
 
     # ============================================================== tower fire
     def path_to_tower(self, px, py, tower):
@@ -784,6 +1151,8 @@ class Game:
         self.burst(cx, cy, (255, 130, 90), 5, speed=45, size=2.4, life=0.4, y_off=-26)
         self.shake(3.0, 0.16)
         if self.core_hp <= 0:
+            if self.mode == MODE_BLITZ:
+                self._record_blitz_result(cleared=False)
             self.audio.play("gameover")
             self.state = "gameover"
             self.selected_tower = None
@@ -895,13 +1264,13 @@ class Game:
         return WIDTH / 2.0 - ix, HEIGHT / 2.0 - iy
 
     def snap_camera(self):
-        if self.state == "title":
+        if self.state in ("title", "level_select", "blitz_select"):
             self.cam_x, self.cam_y = self._title_cam()
         else:
             self.cam_x, self.cam_y = self.cam_target()
 
     def update_camera(self, dt):
-        if self.state == "title":
+        if self.state in ("title", "level_select", "blitz_select"):
             bx, by = self._title_cam()
             tx = bx + math.sin(self.anim_time * 0.33) * 30.0
             ty = by + math.cos(self.anim_time * 0.25) * 10.0
@@ -918,7 +1287,7 @@ class Game:
         if st == "paused":
             self.audio.set_music_volume(0.24)
             return
-        if st == "title":
+        if st in ("title", "level_select", "blitz_select"):
             want = "title"
         elif st == "playing":
             want = "boss" if any(e.boss and e.alive for e in self.enemies) else "gameplay"
@@ -986,8 +1355,13 @@ class Game:
         # 2) mining
         self.update_mining(dt)
 
-        # 3) wave pacing
-        if self.phase == "build":
+        # 3) wave pacing / blitz clock
+        if self.mode == MODE_BLITZ:
+            self._update_blitz(dt)
+            if self.state != "playing":
+                self.update_ambient(dt)
+                return
+        elif self.phase == "build":
             self.phase_t -= dt
             if self.phase_t <= 0:
                 self.start_wave(self.wave + 1)
@@ -1033,8 +1407,53 @@ class Game:
         self.update_shake(dt)
 
         # 8) wave cleared?
-        if self.phase == "combat" and not self.pending and not self.enemies:
+        if self.mode == MODE_CAMPAIGN and self.phase == "combat" and not self.pending and not self.enemies:
             self.wave_cleared()
+
+    def _update_blitz(self, dt):
+        bp = self.blitz_preset
+        self.blitz_elapsed += dt
+        self.blitz_remaining = max(0.0, bp.duration - self.blitz_elapsed)
+
+        interval, hp_mult, tier, label, weights = blitz_stage_info(bp, self.blitz_elapsed)
+        self.wave_hp_mult = hp_mult
+        if tier > self.blitz_tier:
+            self.blitz_tier = tier
+            self.blitz_tier_label = label
+            col = UI_RED if tier >= 4 else (UI_AMBER if tier >= 2 else UI_GREEN)
+            self.audio.play("wave_start")
+            self.hud.show_banner("TIER %d · %s" % (tier, label),
+                                 "Spawns are accelerating!", color=col, life=2.2)
+            self.hud.add_notice("%s has begun!" % label.title(), color=col, life=3.0)
+
+        # passive crystal trickle so players keep building during the rush
+        self.blitz_trickle_t -= dt
+        if self.blitz_trickle_t <= 0.0:
+            self.blitz_trickle_t += bp.trickle_interval
+            self.crystals += bp.crystal_trickle
+            self.hud.pulse_crystals()
+
+        # timed Slime King spawns
+        while self.blitz_boss_queue and self.blitz_elapsed >= self.blitz_boss_queue[0]:
+            self.blitz_boss_queue.pop(0)
+            self.spawn_enemy("king")
+
+        # continuous weighted slime spawns
+        self.blitz_spawn_t -= dt
+        if self.blitz_spawn_t <= 0.0:
+            self.blitz_spawn_t += max(0.35, interval)
+            kinds = [k for k, _ in weights]
+            ws = [w for _, w in weights]
+            kind = self.rng.choices(kinds, weights=ws, k=1)[0]
+            self.spawn_enemy(kind)
+
+        # victory when countdown hits 0:00
+        if self.blitz_remaining <= 0.0:
+            self._record_blitz_result(cleared=True)
+            self.audio.play("victory")
+            self.state = "victory"
+            self.selected_tower = None
+            self.player.mining = False
 
     # ================================================================= render
     def _tile_highlight(self, tx, ty, fill, line):

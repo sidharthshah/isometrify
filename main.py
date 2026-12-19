@@ -2,7 +2,8 @@
 """ISOMETRIFY - Crystal Defense.
 
 Run with:   python3 main.py
-Options:    --seed N      deterministic island
+Options:    --level N     start on level N (1..24)
+            --seed N      deterministic island
             --sheet PNG   use a custom 12x8 spritesheet image (any resolution)
             --no-assets   skip writing assets/spritesheet*.png|json
             --use-png     load assets/spritesheet.png + spritesheet.json
@@ -24,6 +25,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=TITLE)
+    parser.add_argument("--mode", choices=("campaign", "blitz"), default="campaign",
+                        help="game mode (campaign or blitz)")
+    parser.add_argument("--level", type=int, default=None, help="campaign level number (1..24)")
+    parser.add_argument("--blitz-diff", choices=("easy", "medium", "hard"), default="easy",
+                        help="blitz difficulty preset")
     parser.add_argument("--seed", type=int, default=None, help="world seed")
     parser.add_argument("--no-assets", action="store_true",
                         help="do not export assets/spritesheet*.png|json at boot")
@@ -41,7 +47,12 @@ def main(argv=None):
 
     asset_dir = None if args.no_assets else os.path.join(HERE, "assets")
     game = Game(screen, seed=args.seed, asset_dir=asset_dir, use_png=args.use_png,
-                sheet_path=args.sheet)
+                sheet_path=args.sheet, level=args.level, mode=args.mode,
+                blitz_diff=args.blitz_diff)
+    if args.mode == "blitz":
+        game.start_blitz(args.blitz_diff, seed=args.seed)
+    elif args.level is not None:
+        game.start_run()
     try:
         pygame.display.set_icon(pygame.transform.smoothscale(game.sheet["slime_green_1"], (64, 64)))
     except Exception:

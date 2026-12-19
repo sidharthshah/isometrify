@@ -31,17 +31,25 @@ DECALS = ("decal_rocks", "decal_flowers", "decal_grass")
 
 
 class World:
-    def __init__(self, size=WORLD_SIZE, rng=None):
+    def __init__(self, size=WORLD_SIZE, rng=None, archetype=None, landmark=None,
+                 node_layout=None, portal_count=4, node_count=NODE_COUNT,
+                 pond_chance=0.62):
         import random
         self.size = size
         self.rng = rng if rng is not None else random.Random()
+        self.req_archetype = archetype
+        self.req_landmark = landmark
+        self.req_node_layout = node_layout
+        self.req_portal_count = max(1, int(portal_count))
+        self.req_node_count = max(4, int(node_count))
+        self.pond_chance = float(pond_chance)
         self.core = (size // 2, size // 2)
-        self.archetype = "classic"
-        self.landmark = "none"
-        self.node_layout = "spread"
+        self.archetype = archetype or "classic"
+        self.landmark = landmark or "none"
+        self.node_layout = node_layout or "spread"
         self.islets = []
         self.attempts = 0
-        for attempt in range(8):
+        for attempt in range(12):
             self.attempts = attempt + 1
             self._reset_state()
             if self._generate():
@@ -105,10 +113,13 @@ class World:
         grid = self.grid
 
         # ---------------- 1. island shape archetype
-        archetype = rng.choices(
-            ["classic", "oval", "lobed", "clover", "islets"],
-            weights=[28, 20, 20, 14, 18],
-        )[0]
+        if self.req_archetype is not None:
+            archetype = self.req_archetype
+        else:
+            archetype = rng.choices(
+                ["classic", "oval", "lobed", "clover", "islets"],
+                weights=[28, 20, 20, 14, 18],
+            )[0]
         self.archetype = archetype
         p = [rng.uniform(0.0, math.tau) for _ in range(4)]
 
@@ -182,7 +193,7 @@ class World:
         self._trim_to(main, grid)
 
         # ---------------- 2. inland ponds
-        if rng.random() < 0.62:
+        if rng.random() < self.pond_chance:
             spots = [(x, y) for y in range(n) for x in range(n)
                      if main[y][x] and grid[y][x] in (GRASS, MOSS, STONE)
                      and 4.8 <= math.hypot(x - core[0], y - core[1]) <= 9.6]
@@ -276,8 +287,11 @@ class World:
                     return (cx, cy)
             return None
 
-        landmark = rng.choices(["meadow", "grove", "stone_circle", "none"],
-                               weights=[28, 24, 22, 26])[0]
+        if self.req_landmark is not None:
+            landmark = self.req_landmark
+        else:
+            landmark = rng.choices(["meadow", "grove", "stone_circle", "none"],
+                                   weights=[28, 24, 22, 26])[0]
         if landmark == "meadow":
             center = landmark_center(2.5)
             if center is not None:
@@ -383,14 +397,16 @@ class World:
                     portal_cands.append((x, y))
 
         portals = []
-        for k in range(4):
-            target = base_ang + k * math.pi / 2.0 + rng.uniform(-0.34, 0.34)
+        portal_target = self.req_portal_count
+        min_portal_sep = 4.8 if portal_target <= 4 else 4.0
+        for k in range(portal_target):
+            target = base_ang + k * math.tau / portal_target + rng.uniform(-0.34, 0.34)
             best = None
             best_score = -1e9
             for (x, y) in portal_cands:
                 if (x, y) in self.portal_set:
                     continue
-                if any(math.hypot(x - px, y - py) < 4.8 for px, py in portals):
+                if any(math.hypot(x - px, y - py) < min_portal_sep for px, py in portals):
                     continue
                 a = math.atan2(y - c, x - c)
                 diff = abs((a - target + math.pi) % math.tau - math.pi)
@@ -405,7 +421,7 @@ class World:
                 for (x, y) in portal_cands:
                     if (x, y) in self.portal_set:
                         continue
-                    if any(math.hypot(x - px, y - py) < 4.8 for px, py in portals):
+                    if any(math.hypot(x - px, y - py) < min_portal_sep for px, py in portals):
                         continue
                     a = math.atan2(y - c, x - c)
                     diff = abs((a - target + math.pi) % math.tau - math.pi)
@@ -472,11 +488,15 @@ class World:
                 if 3.4 <= d <= 11.8:
                     cands.append((x, y))
         rng.shuffle(cands)
-        layout = rng.choices(["spread", "clusters", "ring"], weights=[40, 35, 25])[0]
+        if self.req_node_layout is not None:
+            layout = self.req_node_layout
+        else:
+            layout = rng.choices(["spread", "clusters", "ring"], weights=[40, 35, 25])[0]
         self.node_layout = layout
+        node_target = self.req_node_count
         chosen = []
 
-        def try_add(pool, min_space, limit=NODE_COUNT):
+        def try_add(pool, min_space, limit=node_target):
             for (x, y) in pool:
                 if len(chosen) >= limit:
                     break
@@ -512,12 +532,12 @@ class World:
                 near = sorted((p for p in cands if cdist(p) <= 2.25), key=cdist)
                 try_add(near, 1.35)
         for min_space in (2.4, 1.6, 0.9, 0.0):
-            if len(chosen) >= NODE_COUNT:
+            if len(chosen) >= node_target:
                 break
             try_add(cands, min_space)
-        if len(chosen) < NODE_COUNT:
+        if len(chosen) < node_target:
             return False
-        for (x, y) in chosen[:NODE_COUNT]:
+        for (x, y) in chosen[:node_target]:
             node = {
                 "kind": "node", "x": x, "y": y,
                 "charges": CRYSTAL_NODE_CHARGES,
@@ -625,7 +645,7 @@ class World:
                     self.water_info[(x, y)] = ((x * 2 + y * 3) % 3, (x * 7 + y * 13) % 2 == 0)
 
         # ---------------- 12. final sanity checks
-        if len(self.portals) != 4 or len(self.nodes) < NODE_COUNT:
+        if len(self.portals) != self.req_portal_count or len(self.nodes) < self.req_node_count:
             return False
         open_tiles = 0
         for dy in range(-3, 4):

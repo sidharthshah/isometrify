@@ -23,7 +23,15 @@ in [What the spritesheet looks like](#what-the-spritesheet-looks-like).
 
 <table>
   <tr>
-    <td width="50%" valign="top"><img src="screenshots/01_title.png" alt="Title screen" width="100%"><br><sub><b>Title screen</b> — sprite line-up, how-to-play card and the looping title theme</sub></td>
+    <td width="50%" valign="top"><img src="screenshots/01_title.png" alt="Title screen" width="100%"><br><sub><b>Title screen</b> — sprite line-up, how-to-play card and Campaign / Blitz mode buttons</sub></td>
+    <td width="50%" valign="top"><img src="screenshots/12_campaign_select.png" alt="Campaign level select" width="100%"><br><sub><b>Campaign select (Easy)</b> — 24 handcrafted levels across Easy, Medium & Hard with saved stars</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="screenshots/13_campaign_hard.png" alt="Campaign Hard levels" width="100%"><br><sub><b>Campaign select (Hard)</b> — up to 5 portals, 12 brutal waves and twin Slime Kings</sub></td>
+    <td width="50%" valign="top"><img src="screenshots/14_blitz_select.png" alt="Blitz mode select" width="100%"><br><sub><b>Blitz mode</b> — countdown survival presets: Easy (3:00), Medium (5:00) & Hard (7:00)</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="screenshots/15_blitz_combat.png" alt="Blitz combat" width="100%"><br><sub><b>Blitz combat</b> — non-stop escalating spawns, threat tiers, passive crystal trickle and countdown clock</sub></td>
     <td width="50%" valign="top"><img src="screenshots/02_mining.png" alt="Mining a crystal node" width="100%"><br><sub><b>Mining</b> — hold SPACE / LMB near a highlighted crystal node to collect shards</sub></td>
   </tr>
   <tr>
@@ -35,8 +43,8 @@ in [What the spritesheet looks like](#what-the-spritesheet-looks-like).
     <td width="50%" valign="top"><img src="screenshots/05_wave06_combat.png" alt="Wave 6 combat" width="100%"><br><sub><b>Wave 6</b> — Rock Brutes, arrows, frost rings and Ember Mortar splash damage</sub></td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="screenshots/06_boss_fight.png" alt="Slime King boss fight" width="100%"><br><sub><b>Wave 8 boss</b> — the Slime King arrives with a dedicated boss bar and boss music</sub></td>
-    <td width="50%" valign="top"><img src="screenshots/07_victory.png" alt="Victory screen" width="100%"><br><sub><b>Victory</b> — campaign stats, endless-mode prompt and a victory fanfare</sub></td>
+    <td width="50%" valign="top"><img src="screenshots/06_boss_fight.png" alt="Slime King boss fight" width="100%"><br><sub><b>Boss fight</b> — the Slime King arrives with a dedicated boss bar and boss music</sub></td>
+    <td width="50%" valign="top"><img src="screenshots/07_victory.png" alt="Victory screen" width="100%"><br><sub><b>Victory</b> — earned stars, level stats, Next Level / Endless / Campaign / Retry buttons</sub></td>
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="screenshots/10_paused.png" alt="Pause screen" width="100%"><br><sub><b>Pause</b> — HUD stays visible dimmed behind the controls card; music ducks</sub></td>

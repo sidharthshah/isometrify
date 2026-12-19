@@ -245,12 +245,15 @@ class Bot:
                 self.shot("01_title")
             self.tap(pygame.K_RETURN)
             return
+        if g.state == "level_select":
+            self.tap(pygame.K_RETURN)
+            return
         if g.state == "victory":
             self.stop()
             if "victory" not in self.shots_done:
                 self.shots_done.add("victory")
                 self.shot("07_victory")
-            self.tap(pygame.K_RETURN)  # continue into endless mode
+            self.tap(pygame.K_e)  # continue into endless mode
             return
         if g.state == "gameover":
             self.stop()
@@ -382,7 +385,7 @@ def main(argv=None):
     print("   ok")
 
     print("2) world generation...")
-    game = Game(screen, seed=args.seed, asset_dir=asset_dir, sheet_path=args.sheet)
+    game = Game(screen, seed=args.seed, asset_dir=asset_dir, sheet_path=args.sheet, level=9)
     check_world(game)
     assert game.water_frame_count >= 3 and game._water_frame_index() in range(game.water_frame_count)
     game.new_game(seed=args.seed + 1)
@@ -394,6 +397,54 @@ def main(argv=None):
     game.state = "playing"
     check_blockade(game)
     print("   ok")
+
+    print("3a) 24 levels check (Easy/Medium/Hard)...")
+    from levels import LEVELS, levels_for_difficulty, level_wave_recipe
+    assert len(LEVELS) == 24
+    assert len(levels_for_difficulty("easy")) == 8
+    assert len(levels_for_difficulty("medium")) == 8
+    assert len(levels_for_difficulty("hard")) == 8
+    for lv in LEVELS:
+        game.new_game(level=lv, keep_state=True)
+        w = game.world
+        assert len(w.portals) == lv.portal_count, "lvl %d portal mismatch" % lv.id
+        assert len(w.nodes) == lv.node_count, "lvl %d node mismatch" % lv.id
+        for p in w.portals:
+            assert w.dist[p[1]][p[0]] < 10 ** 9, "lvl %d portal unreachable" % lv.id
+        for wv in range(1, lv.waves + 1):
+            counts, hp_m, flav = level_wave_recipe(lv, wv)
+            assert counts and hp_m > 0 and flav
+    print("   ok (all 24 levels generated & verified)")
+
+    print("3a-2) blitz mode check (easy/medium/hard)...")
+    from levels import BLITZ_PRESETS
+    tmp_save = os.path.join(ROOT, ".tmp_smoke_blitz.json")
+    bg = Game(screen, seed=args.seed, asset_dir=asset_dir, sheet_path=args.sheet, save_path=tmp_save)
+    for diff, bp in BLITZ_PRESETS.items():
+        bg.start_blitz(diff, seed=args.seed + 50)
+        assert bg.mode == "blitz" and bg.state == "playing"
+        assert len(bg.world.portals) == bp.portal_count
+        assert len(bg.world.nodes) == bp.node_count
+        # advance past grace period so enemies spawn
+        for _ in range(40 * 10):
+            bg.update(DT)
+        assert bg.blitz_elapsed > 9.0 and bg.blitz_remaining < bp.duration
+        assert bg.kills + len(bg.enemies) >= 1, "blitz did not spawn any enemies on " + diff
+    # verify blitz countdown reaches victory cleanly and saves progress
+    bg.start_blitz("easy", seed=args.seed + 60)
+    bg.blitz_elapsed = bg.blitz_preset.duration - 0.1
+    bg.blitz_boss_queue = []
+    bg.enemies = []
+    bg.pending = []
+    for _ in range(10):
+        bg.update(DT)
+        if bg.state == "victory":
+            break
+    assert bg.state == "victory", "blitz did not trigger victory at 0:00"
+    assert bg.blitz_progress.get("easy", {}).get("cleared") is True
+    if os.path.exists(tmp_save):
+        os.remove(tmp_save)
+    print("   ok (blitz presets, spawning, victory & save verified)")
 
     print("3b) audio: music switching, SFX loading, mute, jingles...")
     ag = Game(screen, seed=args.seed, asset_dir=asset_dir, sheet_path=args.sheet)
@@ -440,7 +491,8 @@ def main(argv=None):
     print("   ok:", ag.audio.status())
 
     print("4) bot playthrough (campaign -> endless)...")
-    game = Game(screen, seed=args.seed, asset_dir=asset_dir, sheet_path=args.sheet)
+    game = Game(screen, seed=args.seed, asset_dir=asset_dir, sheet_path=args.sheet, level=9,
+                save_path=os.path.join(ROOT, ".tmp_smoke_save.json"))
     bot = Bot(game, args.shots)
     shots_seen = []
     t0 = time.time()
@@ -455,10 +507,12 @@ def main(argv=None):
                 shots_seen.append(s)
         if "victory" in bot.shots_done:
             won = True
-        if won and game.wave >= WAVES_TO_WIN + 2:
+        if won and game.wave >= game.waves_to_win + 2:
             break
         if game.state == "gameover":
             break
+    if os.path.exists(os.path.join(ROOT, ".tmp_smoke_save.json")):
+        os.remove(os.path.join(ROOT, ".tmp_smoke_save.json"))
     assert won, "bot did not beat the 8-wave campaign (state=%s wave=%d core=%d)" % (
         game.state, game.wave, game.core_hp)
     assert game.kills > 50 and game.crystals_mined > 0 and game.towers_built > 0

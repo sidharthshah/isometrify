@@ -24,8 +24,11 @@ import pygame
 import settings as S
 from settings import (
     WIDTH, HEIGHT, SLOTS, BUILD_DEFS, WORLD_SIZE, WATER, SAND, GRASS, MOSS, PATH,
-    COBBLE, STONE, WASTE, HALF_W, HALF_H, MINE_RANGE, WAVES_TO_WIN, EARLY_CALL_BONUS,
-    FIRST_BUILD_TIME, BUILD_TIME,
+    COBBLE, STONE, WASTE, HALF_W, HALF_H, MINE_RANGE, EARLY_CALL_BONUS,
+)
+from levels import (
+    LEVELS, DIFFICULTIES, DIFFICULTY_META, levels_for_difficulty,
+    MODE_CAMPAIGN, MODE_BLITZ, BLITZ_PRESETS,
 )
 from ui import (
     draw_text, text_width, render_text, panel, bar, draw_sprite, skin_panel, button_skin,
@@ -51,6 +54,12 @@ MINIMAP_COLORS = {
 
 def _fmt_secs(t):
     return "%d" % max(0, int(math.ceil(t)))
+
+
+def _fmt_clock(t):
+    secs = max(0, int(math.ceil(t)))
+    m, s = divmod(secs, 60)
+    return "%02d:%02d" % (m, s)
 
 
 class HUD:
@@ -85,6 +94,63 @@ class HUD:
         self.ctx_panel = pygame.Rect(PAD, HEIGHT - PAD - 164, 344, 164)
         self.btn_upgrade = pygame.Rect(self.ctx_panel.x + 12, self.ctx_panel.bottom - 48, 154, 36)
         self.btn_sell = pygame.Rect(self.ctx_panel.right - 12 - 154, self.ctx_panel.bottom - 48, 154, 36)
+
+        # ---- level select layout -----------------------------------------
+        tab_w, tab_h, tab_gap = 244, 48, 18
+        tx0 = WIDTH // 2 - (3 * tab_w + 2 * tab_gap) // 2
+        self.ls_tab_rects = {}
+        for i, diff in enumerate(DIFFICULTIES):
+            self.ls_tab_rects[diff] = pygame.Rect(tx0 + i * (tab_w + tab_gap), 138, tab_w, tab_h)
+
+        card_w, card_h, cgap_x, cgap_y = 256, 162, 16, 16
+        grid_w = 4 * card_w + 3 * cgap_x
+        gx0 = WIDTH // 2 - grid_w // 2
+        gy0 = 208
+        self.ls_card_rects = []
+        for idx in range(8):
+            col = idx % 4
+            row = idx // 4
+            self.ls_card_rects.append(pygame.Rect(
+                gx0 + col * (card_w + cgap_x),
+                gy0 + row * (card_h + cgap_y),
+                card_w, card_h,
+            ))
+        self.ls_detail_rect = pygame.Rect(gx0, 574, grid_w, 126)
+        self.ls_play_btn = pygame.Rect(self.ls_detail_rect.right - 24 - 210, self.ls_detail_rect.centery - 24, 210, 48)
+        self.ls_back_btn = pygame.Rect(self.ls_play_btn.x - 14 - 120, self.ls_detail_rect.centery - 24, 120, 48)
+
+        # ---- title mode buttons ------------------------------------------
+        tbw, tbh, tbgap = 264, 58, 28
+        tbx0 = WIDTH // 2 - (2 * tbw + tbgap) // 2
+        self.title_btn_campaign = pygame.Rect(tbx0, 658, tbw, tbh)
+        self.title_btn_blitz = pygame.Rect(tbx0 + tbw + tbgap, 658, tbw, tbh)
+
+        # ---- blitz select layout -----------------------------------------
+        bzw, bzh, bzgap = 320, 290, 28
+        bzx0 = WIDTH // 2 - (3 * bzw + 2 * bzgap) // 2
+        self.bz_card_rects = {}
+        for i, diff in enumerate(DIFFICULTIES):
+            self.bz_card_rects[diff] = pygame.Rect(bzx0 + i * (bzw + bzgap), 210, bzw, bzh)
+        self.bz_play_btn = pygame.Rect(WIDTH // 2 - 4, 558, 240, 52)
+        self.bz_back_btn = pygame.Rect(WIDTH // 2 - 4 - 16 - 140, 558, 140, 52)
+
+        # ---- pause buttons -----------------------------------------------
+        pbw, pbh, pbgap = 178, 46, 14
+        pbx0 = WIDTH // 2 - (4 * pbw + 3 * pbgap) // 2
+        pby = 636
+        self.pause_btn_resume = pygame.Rect(pbx0, pby, pbw, pbh)
+        self.pause_btn_restart = pygame.Rect(pbx0 + (pbw + pbgap), pby, pbw, pbh)
+        self.pause_btn_mode = pygame.Rect(pbx0 + 2 * (pbw + pbgap), pby, pbw, pbh)
+        self.pause_btn_menu = pygame.Rect(pbx0 + 3 * (pbw + pbgap), pby, pbw, pbh)
+
+        # ---- victory / gameover buttons ----------------------------------
+        bw, bh, bgap = 166, 46, 14
+        bx0 = WIDTH // 2 - (4 * bw + 3 * bgap) // 2
+        by = 556
+        self.end_btn_primary = pygame.Rect(bx0, by, bw, bh)
+        self.end_btn_endless = pygame.Rect(bx0 + (bw + bgap), by, bw, bh)
+        self.end_btn_levels = pygame.Rect(bx0 + 2 * (bw + bgap), by, bw, bh)
+        self.end_btn_retry = pygame.Rect(bx0 + 3 * (bw + bgap), by, bw, bh)
 
     # -------------------------------------------------------------- state API
     def reset(self):
@@ -141,7 +207,7 @@ class HUD:
         g = self.game
         frames = g.sheet
         # pass 1: the in-game HUD
-        if g.state != "title":
+        if g.state not in ("title", "level_select", "blitz_select"):
             ov.fill((0, 0, 0, 0))
             self._draw_core(ov, g, frames)
             self._draw_wave(ov, g, frames)
@@ -172,19 +238,42 @@ class HUD:
 
         frac = g.core_hp / g.core_max if g.core_max else 0.0
         col = UI_GREEN if frac > 0.5 else (UI_AMBER if frac > 0.25 else UI_RED)
+        if g.mode == MODE_BLITZ:
+            dmeta = DIFFICULTY_META[g.blitz_diff]
+            sub_left = "BLITZ · %s" % dmeta["short"]
+            sub_right = g.blitz_preset.name
+        else:
+            lv = g.level_def
+            dmeta = DIFFICULTY_META[lv.difficulty]
+            sub_left = "LVL %d · %s" % (lv.id, dmeta["short"])
+            sub_right = lv.name
         draw_text(ov, "CAMP CORE", (r.x + 82, r.y + 11), 18, UI_MUTED, bold=True)
         draw_text(ov, "%d / %d" % (g.core_hp, g.core_max), (r.right - 16, r.y + 11), 18,
                   UI_RED if g.core_flash > 0 else UI_TEXT, anchor="topright", bold=True)
-        bar(ov, pygame.Rect(r.x + 82, r.y + 42, r.w - 98, 16), frac, col, border=(8, 12, 24, 200))
+        bar(ov, pygame.Rect(r.x + 82, r.y + 40, r.w - 98, 14), frac, col, border=(8, 12, 24, 200))
+        draw_text(ov, sub_left, (r.x + 82, r.y + 57), 13, dmeta["color"], bold=True)
+        draw_text(ov, sub_right, (r.right - 16, r.y + 57), 13, (158, 172, 204), anchor="topright")
 
     # -------------------------------------------------------- top-centre wave
     def _draw_wave(self, ov, g, frames):
         r = self.wave_panel
         skin_panel(ov, r, variant="navy")
-        if g.phase == "build":
+        if g.mode == MODE_BLITZ:
+            bp = g.blitz_preset
+            frac = min(1.0, max(0.0, g.blitz_elapsed / max(1.0, bp.duration)))
+            boss_fight = any(e.boss and e.alive for e in g.enemies)
+            col = UI_RED if (boss_fight or g.blitz_remaining < 30.0) else (UI_AMBER if g.blitz_tier >= 2 else UI_GREEN)
+            draw_text(ov, _fmt_clock(g.blitz_remaining), (r.x + 18, r.y + 8), 28, col, bold=True)
+            draw_text(ov, "TIER %d · %s" % (g.blitz_tier, g.blitz_tier_label),
+                      (r.right - 18, r.y + 12), 16, UI_MUTED, anchor="topright", bold=True)
+            bar(ov, pygame.Rect(r.x + 18, r.y + 40, r.w - 36, 12), frac, col, border=(8, 12, 24, 190))
+            draw_text(ov, "%d active  ·  +%d crystals / %ds" % (
+                len(g.enemies), int(bp.crystal_trickle), int(round(bp.trickle_interval))),
+                (r.x + 18, r.y + 57), 15, (176, 188, 220))
+        elif g.phase == "build":
             title = "GET READY" if g.wave == 0 else "WAVE %d CLEARED" % g.wave
-            total = FIRST_BUILD_TIME if g.wave == 0 else BUILD_TIME
-            frac = 1.0 - max(0.0, g.phase_t) / total
+            total = g.first_build_time if g.wave == 0 else g.build_time
+            frac = 1.0 - max(0.0, g.phase_t) / max(0.001, total)
             col = UI_AMBER
             draw_text(ov, title, (r.x + 18, r.y + 9), 25, UI_AMBER, bold=True)
             draw_text(ov, "WAVE %d IN %ss" % (g.wave + 1, _fmt_secs(g.phase_t)),
@@ -198,10 +287,10 @@ class HUD:
             frac = 1.0 - remaining / total
             boss_fight = any(e.boss and e.alive for e in g.enemies)
             col = UI_RED if boss_fight else UI_AMBER
-            if g.endless or g.wave > WAVES_TO_WIN:
+            if g.endless or g.wave > g.waves_to_win:
                 title = "WAVE %d" % g.wave
             else:
-                title = "WAVE %d / %d" % (g.wave, WAVES_TO_WIN)
+                title = "WAVE %d / %d" % (g.wave, g.waves_to_win)
             draw_text(ov, title, (r.x + 18, r.y + 9), 25, col, bold=True)
             draw_text(ov, "%d LEFT" % remaining, (r.right - 18, r.y + 12), 17, UI_MUTED,
                       anchor="topright", bold=True)
@@ -606,6 +695,199 @@ class HUD:
             draw_text(ov, value, (rect.right - 24, y), 18, UI_TEXT, anchor="topright", bold=True)
             y += 30
 
+    def _draw_star(self, ov, cx, cy, r_outer, filled=True):
+        pts = []
+        r_inner = r_outer * 0.45
+        for i in range(10):
+            ang = -math.pi / 2 + i * math.pi / 5
+            r = r_outer if i % 2 == 0 else r_inner
+            pts.append((cx + math.cos(ang) * r, cy + math.sin(ang) * r))
+        if filled:
+            pygame.draw.polygon(ov, UI_GOLD, pts)
+            pygame.draw.polygon(ov, (255, 240, 180), pts, 1)
+        else:
+            pygame.draw.polygon(ov, (34, 42, 68), pts)
+            pygame.draw.polygon(ov, (74, 88, 126), pts, 1)
+
+    def _draw_level_select(self, ov, g, frames):
+        pygame.draw.rect(ov, (8, 10, 22, 188), (0, 0, WIDTH, HEIGHT))
+        total_stars = sum(g.progress.values())
+        max_stars = len(LEVELS) * 3
+        draw_text(ov, "CAMPAIGN", (WIDTH // 2 + 3, 36 + 4), 68, (8, 10, 22), anchor="midtop", bold=True)
+        draw_text(ov, "CAMPAIGN", (WIDTH // 2, 36), 68, UI_AMBER, anchor="midtop", bold=True)
+        draw_text(ov, "24 levels across Easy, Medium & Hard   ·   Stars: %d / %d" % (total_stars, max_stars),
+                  (WIDTH // 2, 104), 19, (200, 214, 242), anchor="midtop")
+
+        # difficulty tabs
+        for diff in DIFFICULTIES:
+            rect = self.ls_tab_rects[diff]
+            meta = DIFFICULTY_META[diff]
+            lvl_list = levels_for_difficulty(diff)
+            cleared = sum(1 for lv in lvl_list if g.progress.get(lv.id, 0) > 0)
+            active = (g.select_diff == diff)
+            hover = rect.collidepoint(g.mouse)
+            skin_panel(
+                ov, rect,
+                variant="navy",
+                accent=meta["color"] if (active or hover) else None,
+                accent_width=3 if active else 2,
+                shadow=active,
+            )
+            label = "%s  (%d/%d)" % (meta["label"], cleared, len(lvl_list))
+            col = meta["color"] if active else (UI_TEXT if hover else UI_MUTED)
+            draw_text(ov, label, (rect.centerx, rect.centery - 1), 22, col, anchor="center", bold=True)
+
+        # 4x2 level cards
+        lvl_list = levels_for_difficulty(g.select_diff)
+        dmeta = DIFFICULTY_META[g.select_diff]
+        for i, lv in enumerate(lvl_list):
+            rect = self.ls_card_rects[i]
+            selected = (i == g.select_idx)
+            hover = rect.collidepoint(g.mouse)
+            stars = g.progress.get(lv.id, 0)
+            if selected:
+                pygame.draw.rect(ov, (*dmeta["color"][:3], 55), rect.inflate(8, 8), border_radius=14)
+            skin_panel(
+                ov, rect,
+                variant="navy",
+                accent=dmeta["color"] if selected else (UI_BORDER_HI if hover else None),
+                accent_width=3 if selected else 1,
+                shadow=selected,
+            )
+            # level badge
+            badge = pygame.Rect(rect.x + 12, rect.y + 12, 68, 22)
+            pygame.draw.rect(ov, (14, 20, 38, 220), badge, border_radius=6)
+            draw_text(ov, "LVL %02d" % lv.id, (badge.centerx, badge.centery - 1), 15,
+                      dmeta["color"], anchor="center", bold=True)
+            # 3 stars
+            for s in range(3):
+                self._draw_star(ov, rect.right - 20 - (2 - s) * 20, rect.y + 23, 8, filled=(s < stars))
+
+            # name & terrain tag
+            draw_text(ov, lv.name, (rect.x + 14, rect.y + 46), 21, UI_TEXT, bold=True)
+            lm = lv.landmark.replace("_", " ").upper() if lv.landmark != "none" else "OPEN"
+            draw_text(ov, "%s · %s" % (lv.archetype.upper(), lm), (rect.x + 14, rect.y + 76), 14, UI_MUTED)
+
+            # compact stat chips
+            chips = [
+                ("%dW" % lv.waves, UI_AMBER),
+                ("%dP" % lv.portal_count, (214, 140, 255)),
+                ("%d" % lv.start_crystals, UI_CYAN),
+                ("%dHP" % lv.core_hp, UI_GREEN),
+            ]
+            cx = rect.x + 12
+            cy = rect.bottom - 36
+            for text, col in chips:
+                tw = text_width(text, 13, True)
+                cw = tw + 14
+                chip = pygame.Rect(cx, cy, cw, 22)
+                pygame.draw.rect(ov, (12, 18, 34, 220), chip, border_radius=6)
+                draw_text(ov, text, (chip.centerx, chip.centery - 1), 13, col, anchor="center", bold=True)
+                cx += cw + 6
+
+            if stars > 0:
+                draw_text(ov, "CLEARED", (rect.right - 14, rect.bottom - 52), 12, UI_GREEN,
+                          anchor="topright", bold=True)
+
+        # detail bar
+        lv = g._selected_level_def()
+        dr = self.ls_detail_rect
+        skin_panel(ov, dr, variant="navy", accent=dmeta["color"], accent_width=2)
+        draw_text(ov, "LVL %d  ·  %s" % (lv.id, lv.name.upper()), (dr.x + 22, dr.y + 18), 26,
+                  UI_TEXT, bold=True)
+        draw_text(ov, dmeta["label"], (dr.x + 22, dr.y + 52), 15, dmeta["color"], bold=True)
+        draw_text(ov, lv.desc, (dr.x + 100, dr.y + 51), 17, (206, 218, 244))
+        stats = (
+            "Waves: %d   ·   Portals: %d   ·   Nodes: %d   ·   Start: %d crystals   ·   Core: %d HP   ·   Speed: %.2fx"
+            % (lv.waves, lv.portal_count, lv.node_count, lv.start_crystals, lv.core_hp, lv.enemy_speed_mult)
+        )
+        draw_text(ov, stats, (dr.x + 22, dr.y + 84), 15, UI_MUTED)
+
+        # action buttons
+        play_hover = self.ls_play_btn.collidepoint(g.mouse)
+        button_skin(ov, self.ls_play_btn, color="Green", hover=play_hover)
+        draw_text(ov, "PLAY LEVEL", (self.ls_play_btn.centerx, self.ls_play_btn.centery - 1),
+                  22, (16, 24, 38), anchor="center", bold=True)
+
+        back_hover = self.ls_back_btn.collidepoint(g.mouse)
+        button_skin(ov, self.ls_back_btn, color="Grey", hover=back_hover, tint=(78, 92, 130))
+        draw_text(ov, "BACK", (self.ls_back_btn.centerx, self.ls_back_btn.centery - 1),
+                  20, UI_TEXT, anchor="center", bold=True)
+
+        draw_text(ov, "TAB / Q / E: difficulty   ·   ARROWS / WASD: select   ·   ENTER: play   ·   ESC: title",
+                  (WIDTH // 2, 734), 17, (164, 178, 214), anchor="midtop")
+
+    def _draw_blitz_select(self, ov, g, frames):
+        pygame.draw.rect(ov, (8, 10, 22, 188), (0, 0, WIDTH, HEIGHT))
+        draw_text(ov, "BLITZ MODE", (WIDTH // 2 + 3, 52 + 4), 76, (8, 10, 22), anchor="midtop", bold=True)
+        draw_text(ov, "BLITZ MODE", (WIDTH // 2, 52), 76, UI_CYAN, anchor="midtop", bold=True)
+        draw_text(ov, "Survive the countdown against non-stop escalating slimes",
+                  (WIDTH // 2, 134), 21, (200, 214, 242), anchor="midtop")
+
+        for diff in DIFFICULTIES:
+            rect = self.bz_card_rects[diff]
+            bp = BLITZ_PRESETS[diff]
+            meta = DIFFICULTY_META[diff]
+            selected = (g.blitz_diff == diff)
+            hover = rect.collidepoint(g.mouse)
+            rec = g.blitz_progress.get(diff, {})
+            cleared = bool(rec.get("cleared", False))
+            stars = int(rec.get("best_stars", 0))
+            best_t = float(rec.get("best_time", 0.0))
+
+            if selected:
+                pygame.draw.rect(ov, (*meta["color"][:3], 60), rect.inflate(10, 10), border_radius=16)
+            skin_panel(
+                ov, rect,
+                variant="navy",
+                accent=meta["color"] if selected else (UI_BORDER_HI if hover else None),
+                accent_width=3 if selected else 1,
+                shadow=selected,
+            )
+
+            draw_text(ov, meta["label"], (rect.centerx, rect.y + 24), 26, meta["color"],
+                      anchor="midtop", bold=True)
+            draw_text(ov, _fmt_clock(bp.duration), (rect.centerx, rect.y + 62), 54, UI_TEXT,
+                      anchor="midtop", bold=True)
+
+            for s in range(3):
+                self._draw_star(ov, rect.centerx + (s - 1) * 28, rect.y + 132, 10, filled=(s < stars))
+
+            if cleared:
+                status_txt, status_col = "CLEARED!", UI_GREEN
+            elif best_t > 0:
+                status_txt, status_col = "BEST: %s" % _fmt_clock(best_t), UI_AMBER
+            else:
+                status_txt, status_col = "NOT CLEARED", UI_MUTED
+            draw_text(ov, status_txt, (rect.centerx, rect.y + 156), 15, status_col,
+                      anchor="midtop", bold=True)
+
+            stats_lines = [
+                "%d Portals  ·  %d Nodes" % (bp.portal_count, bp.node_count),
+                "%d Start Crystals  ·  %d HP" % (bp.start_crystals, bp.core_hp),
+                "+%d crystals every %.0fs" % (int(bp.crystal_trickle), bp.trickle_interval),
+            ]
+            y = rect.y + 194
+            for line in stats_lines:
+                draw_text(ov, line, (rect.centerx, y), 15, (194, 208, 238), anchor="midtop")
+                y += 24
+
+        sel_bp = BLITZ_PRESETS[g.blitz_diff]
+        draw_text(ov, sel_bp.desc, (WIDTH // 2, 520), 19, (214, 224, 246), anchor="midtop")
+
+        play_hover = self.bz_play_btn.collidepoint(g.mouse)
+        button_skin(ov, self.bz_play_btn, color="Green", hover=play_hover)
+        draw_text(ov, "START BLITZ", (self.bz_play_btn.centerx, self.bz_play_btn.centery - 1),
+                  22, (16, 24, 38), anchor="center", bold=True)
+
+        back_hover = self.bz_back_btn.collidepoint(g.mouse)
+        button_skin(ov, self.bz_back_btn, color="Grey", hover=back_hover, tint=(78, 92, 130))
+        draw_text(ov, "BACK", (self.bz_back_btn.centerx, self.bz_back_btn.centery - 1),
+                  20, UI_TEXT, anchor="center", bold=True)
+
+        draw_text(ov, "LEFT / RIGHT: difficulty   ·   ENTER: start   ·   ESC: title",
+                  (WIDTH // 2, 668), 17, (164, 178, 214), anchor="midtop")
+
     def _draw_state_overlay(self, ov, g, frames):
         state = g.state
         if state == "title":
@@ -614,7 +896,7 @@ class HUD:
             draw_text(ov, "ISOMETRIFY", (WIDTH // 2, 86), 136, UI_AMBER, anchor="midtop", bold=True)
             draw_text(ov, "C R Y S T A L   D E F E N S E", (WIDTH // 2, 204), 30, UI_CYAN,
                       anchor="midtop", bold=True)
-            draw_text(ov, "An isometric spritesheet + HUD prototype", (WIDTH // 2, 240), 22,
+            draw_text(ov, "Campaign (24 Levels)  ·  Blitz (Timed Survival)", (WIDTH // 2, 240), 22,
                       (200, 212, 240), anchor="midtop")
 
             lineup = [
@@ -629,40 +911,137 @@ class HUD:
                 draw_sprite(ov, frames[name], (x0 + i * step, 352 + bob), size=84)
 
             self._controls_card(ov, pygame.Rect(WIDTH // 2 - 380, 426, 760, 176))
-            draw_text(ov, "Mine crystals, raise towers and keep the camp core alive for %d waves." % WAVES_TO_WIN,
-                      (WIDTH // 2, 622), 19, (206, 218, 244), anchor="midtop")
-            blink = int(170 + 85 * abs(math.sin(self.time * 2.6)))
-            draw_text(ov, "PRESS ENTER OR CLICK TO PLAY", (WIDTH // 2, 692), 30, UI_AMBER,
-                      anchor="midtop", bold=True, alpha=blink)
+            total_stars = sum(g.progress.values())
+            blitz_cleared = sum(1 for r in g.blitz_progress.values() if r.get("cleared"))
+            draw_text(ov, "Campaign Stars: %d / %d   ·   Blitz Cleared: %d / 3"
+                      % (total_stars, len(LEVELS) * 3, blitz_cleared),
+                      (WIDTH // 2, 618), 18, (206, 218, 244), anchor="midtop")
+
+            c_btn = self.title_btn_campaign
+            b_btn = self.title_btn_blitz
+            button_skin(ov, c_btn, color="Green", hover=c_btn.collidepoint(g.mouse))
+            draw_text(ov, "CAMPAIGN (ENTER)", (c_btn.centerx, c_btn.centery - 9), 21, (16, 24, 38),
+                      anchor="center", bold=True)
+            draw_text(ov, "24 Levels", (c_btn.centerx, c_btn.centery + 12), 14, (28, 56, 36),
+                      anchor="center", bold=True)
+
+            button_skin(ov, b_btn, color="Yellow", hover=b_btn.collidepoint(g.mouse))
+            draw_text(ov, "BLITZ (B)", (b_btn.centerx, b_btn.centery - 9), 21, (16, 24, 38),
+                      anchor="center", bold=True)
+            draw_text(ov, "Timed Survival", (b_btn.centerx, b_btn.centery + 12), 14, (74, 52, 16),
+                      anchor="center", bold=True)
+
             draw_text(ov, "Icons · FX · UI · font: Kenney (kenney.nl, CC0)   ·   atlas: assets/spritesheet_annotated.png",
                       (WIDTH // 2, 752), 17, (150, 164, 198), anchor="midtop")
 
+        elif state == "level_select":
+            self._draw_level_select(ov, g, frames)
+
+        elif state == "blitz_select":
+            self._draw_blitz_select(ov, g, frames)
+
         elif state == "paused":
             pygame.draw.rect(ov, (8, 10, 22, 176), (0, 0, WIDTH, HEIGHT))
-            draw_text(ov, "PAUSED", (WIDTH // 2, 168), 112, UI_TEXT, anchor="midtop", bold=True,
+            draw_text(ov, "PAUSED", (WIDTH // 2, 160), 112, UI_TEXT, anchor="midtop", bold=True,
                       shadow=(6, 8, 16))
-            draw_text(ov, "P or ESC: resume     ·     R: restart     ·     right-click: cancel tool",
-                      (WIDTH // 2, 300), 21, (200, 212, 240), anchor="midtop")
-            self._controls_card(ov, pygame.Rect(WIDTH // 2 - 380, 370, 760, 176), title="CONTROLS")
-            draw_text(ov, "Wave %d  ·  %d crystals  ·  Camp core %d/%d" % (
-                g.wave, g.crystals, g.core_hp, g.core_max),
-                (WIDTH // 2, 586), 21, UI_AMBER, anchor="midtop", bold=True)
+            if g.mode == MODE_BLITZ:
+                dmeta = DIFFICULTY_META[g.blitz_diff]
+                draw_text(ov, "BLITZ · %s  (%s LEFT)" % (dmeta["label"], _fmt_clock(g.blitz_remaining)),
+                          (WIDTH // 2, 274), 24, dmeta["color"], anchor="midtop", bold=True)
+                draw_text(ov, "P / ESC: resume   ·   R: restart   ·   L: blitz   ·   Q: main menu",
+                          (WIDTH // 2, 314), 20, (200, 212, 240), anchor="midtop")
+                summary = "Tier %d · %s  ·  %d crystals  ·  Core %d/%d" % (
+                    g.blitz_tier, g.blitz_tier_label, g.crystals, g.core_hp, g.core_max)
+            else:
+                lv = g.level_def
+                dmeta = DIFFICULTY_META[lv.difficulty]
+                draw_text(ov, "LVL %d · %s  (%s)" % (lv.id, lv.name, dmeta["label"]),
+                          (WIDTH // 2, 274), 24, dmeta["color"], anchor="midtop", bold=True)
+                draw_text(ov, "P / ESC: resume   ·   R: restart   ·   L: campaign   ·   Q: main menu",
+                          (WIDTH // 2, 314), 20, (200, 212, 240), anchor="midtop")
+                summary = "Wave %d / %d  ·  %d crystals  ·  Camp core %d/%d" % (
+                    g.wave, g.waves_to_win, g.crystals, g.core_hp, g.core_max)
+            self._controls_card(ov, pygame.Rect(WIDTH // 2 - 380, 374, 760, 176), title="CONTROLS")
+            draw_text(ov, summary, (WIDTH // 2, 584), 21, UI_AMBER, anchor="midtop", bold=True)
+            mode_lbl = "BLITZ (L)" if g.mode == MODE_BLITZ else "CAMPAIGN (L)"
+            pbtns = [
+                (self.pause_btn_resume, "RESUME (P)", "Green", None, (16, 24, 38)),
+                (self.pause_btn_restart, "RESTART (R)", "Yellow", None, (16, 24, 38)),
+                (self.pause_btn_mode, mode_lbl, "Blue", None, UI_TEXT),
+                (self.pause_btn_menu, "MAIN MENU (Q)", "Grey", (78, 92, 130), UI_TEXT),
+            ]
+            for br, lbl, col_name, tint, ink in pbtns:
+                button_skin(ov, br, color=col_name, hover=br.collidepoint(g.mouse), tint=tint)
+                draw_text(ov, lbl, (br.centerx, br.centery - 1), 16, ink, anchor="center", bold=True)
 
         elif state in ("victory", "gameover"):
             won = state == "victory"
+            if g.mode == MODE_BLITZ:
+                dmeta = DIFFICULTY_META[g.blitz_diff]
+                if won:
+                    pygame.draw.rect(ov, (16, 12, 6, 172), (0, 0, WIDTH, HEIGHT))
+                    title, col = "BLITZ SURVIVED!", UI_GOLD
+                    sub = "%s (%s) — held the island for %s!" % (
+                        g.blitz_preset.name, dmeta["label"], _fmt_clock(g.blitz_preset.duration))
+                else:
+                    pygame.draw.rect(ov, (22, 8, 14, 176), (0, 0, WIDTH, HEIGHT))
+                    title, col = "THE CAMP FELL", UI_RED
+                    sub = "%s (%s) — survived %s of %s." % (
+                        g.blitz_preset.name, dmeta["label"],
+                        _fmt_clock(g.blitz_elapsed), _fmt_clock(g.blitz_preset.duration))
+                draw_text(ov, title, (WIDTH // 2 + 4, 96 + 5), 92, (8, 10, 20), anchor="midtop", bold=True)
+                draw_text(ov, title, (WIDTH // 2, 96), 92, col, anchor="midtop", bold=True)
+                draw_text(ov, sub, (WIDTH // 2, 192), 23, (214, 224, 246), anchor="midtop")
+                if won:
+                    for s in range(3):
+                        self._draw_star(ov, WIDTH // 2 + (s - 1) * 56, 234, 20, filled=(s < g.last_stars))
+                rect = pygame.Rect(WIDTH // 2 - 250, 294, 500, 218)
+                rows = [
+                    ("Time survived", _fmt_clock(g.blitz_elapsed)),
+                    ("Tier reached", "Tier %d · %s" % (g.blitz_tier, g.blitz_tier_label)),
+                    ("Slimes defeated", "%d" % g.kills),
+                    ("Crystals mined", "%d" % g.crystals_mined),
+                    ("Towers built", "%d" % g.towers_built),
+                ]
+                self._stats_rows(ov, g, rect, rows)
+                if g.blitz_new_best:
+                    draw_text(ov, "NEW PERSONAL BEST!", (WIDTH // 2, rect.y - 24), 18, UI_GOLD,
+                              anchor="midtop", bold=True)
+                if won:
+                    btns = [
+                        (self.end_btn_primary, "AGAIN (ENTER)", "Green", None, (16, 24, 38)),
+                        (self.end_btn_endless, "CAMPAIGN (C)", "Blue", None, UI_TEXT),
+                        (self.end_btn_levels, "BLITZ (L)", "Grey", (78, 92, 130), UI_TEXT),
+                        (self.end_btn_retry, "TITLE (ESC)", "Yellow", None, (16, 24, 38)),
+                    ]
+                    for br, lbl, col_name, tint, ink in btns:
+                        button_skin(ov, br, color=col_name, hover=br.collidepoint(g.mouse), tint=tint)
+                        draw_text(ov, lbl, (br.centerx, br.centery - 1), 16, ink, anchor="center", bold=True)
+                else:
+                    blink = int(170 + 85 * abs(math.sin(self.time * 2.6)))
+                    draw_text(ov, "ENTER / R: retry blitz   ·   L: blitz menu   ·   ESC: main menu",
+                              (WIDTH // 2, 560), 24, UI_AMBER, anchor="midtop", bold=True, alpha=blink)
+                return
+
+            lv = g.level_def
+            dmeta = DIFFICULTY_META[lv.difficulty]
             if won:
                 pygame.draw.rect(ov, (16, 12, 6, 172), (0, 0, WIDTH, HEIGHT))
-                title, col = "ISLAND DEFENDED!", UI_GOLD
-                sub = "The camp core survived all %d waves." % WAVES_TO_WIN
+                title, col = "LEVEL %d CLEARED!" % lv.id, UI_GOLD
+                sub = "%s (%s) survived all %d waves." % (lv.name, dmeta["label"], g.waves_to_win)
             else:
                 pygame.draw.rect(ov, (22, 8, 14, 176), (0, 0, WIDTH, HEIGHT))
                 title, col = "THE CAMP FELL", UI_RED
-                sub = "The slimes overran the island on wave %d." % max(1, g.wave)
-            draw_text(ov, title, (WIDTH // 2 + 4, 116 + 5), 98, (8, 10, 20), anchor="midtop", bold=True)
-            draw_text(ov, title, (WIDTH // 2, 116), 98, col, anchor="midtop", bold=True)
-            draw_text(ov, sub, (WIDTH // 2, 214), 24, (214, 224, 246), anchor="midtop")
+                sub = "%s (%s) fell on wave %d of %d." % (lv.name, dmeta["label"], max(1, g.wave), g.waves_to_win)
+            draw_text(ov, title, (WIDTH // 2 + 4, 96 + 5), 92, (8, 10, 20), anchor="midtop", bold=True)
+            draw_text(ov, title, (WIDTH // 2, 96), 92, col, anchor="midtop", bold=True)
+            draw_text(ov, sub, (WIDTH // 2, 192), 23, (214, 224, 246), anchor="midtop")
 
-            rect = pygame.Rect(WIDTH // 2 - 250, 280, 500, 218)
+            if won:
+                for s in range(3):
+                    self._draw_star(ov, WIDTH // 2 + (s - 1) * 56, 244, 22, filled=(s < g.last_stars))
+
+            rect = pygame.Rect(WIDTH // 2 - 250, 286, 500, 218)
             mins, secs = divmod(int(g.play_time), 60)
             rows = [
                 ("Waves cleared", "%d" % g.waves_cleared),
@@ -674,9 +1053,27 @@ class HUD:
             self._stats_rows(ov, g, rect, rows)
             if g.endless:
                 draw_text(ov, "ENDLESS RUN", (WIDTH // 2, rect.y - 22), 18, UI_CYAN, anchor="midtop", bold=True)
-            blink = int(170 + 85 * abs(math.sin(self.time * 2.6)))
+
             if won:
-                prompt = "ENTER: endless waves      R: new game"
+                has_next = lv.id < len(LEVELS)
+                if has_next:
+                    btns = [
+                        (self.end_btn_primary, "NEXT LVL (ENTER)", "Green", None, (16, 24, 38)),
+                        (self.end_btn_endless, "ENDLESS (E)", "Blue", None, UI_TEXT),
+                        (self.end_btn_levels, "CAMPAIGN (L)", "Grey", (78, 92, 130), UI_TEXT),
+                        (self.end_btn_retry, "RETRY (R)", "Yellow", None, (16, 24, 38)),
+                    ]
+                else:
+                    btns = [
+                        (self.end_btn_primary, "ENDLESS (ENTER)", "Green", None, (16, 24, 38)),
+                        (self.end_btn_endless, "TITLE (ESC)", "Blue", None, UI_TEXT),
+                        (self.end_btn_levels, "CAMPAIGN (L)", "Grey", (78, 92, 130), UI_TEXT),
+                        (self.end_btn_retry, "RETRY (R)", "Yellow", None, (16, 24, 38)),
+                    ]
+                for br, lbl, col_name, tint, ink in btns:
+                    button_skin(ov, br, color=col_name, hover=br.collidepoint(g.mouse), tint=tint)
+                    draw_text(ov, lbl, (br.centerx, br.centery - 1), 16, ink, anchor="center", bold=True)
             else:
-                prompt = "ENTER or CLICK: try again      R: new game"
-            draw_text(ov, prompt, (WIDTH // 2, 560), 28, UI_AMBER, anchor="midtop", bold=True, alpha=blink)
+                blink = int(170 + 85 * abs(math.sin(self.time * 2.6)))
+                draw_text(ov, "ENTER / R: retry level   ·   L: campaign   ·   ESC: main menu",
+                          (WIDTH // 2, 560), 24, UI_AMBER, anchor="midtop", bold=True, alpha=blink)

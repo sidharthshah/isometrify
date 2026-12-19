@@ -67,7 +67,7 @@ class Player:
 # Enemies
 # ----------------------------------------------------------------------------
 class Enemy:
-    def __init__(self, kind, x, y, hp_mult=1.0, phase=0.0, jitter=(0.0, 0.0)):
+    def __init__(self, kind, x, y, hp_mult=1.0, phase=0.0, jitter=(0.0, 0.0), speed_mult=1.0):
         d = ENEMY_DEFS[kind]
         self.kind = kind
         self.defn = d
@@ -76,7 +76,7 @@ class Enemy:
         self.jx, self.jy = jitter
         self.max_hp = max(1, int(round(d["hp"] * hp_mult)))
         self.hp = self.max_hp
-        self.speed = d["speed"]
+        self.speed = d["speed"] * speed_mult
         self.damage = d["damage"]
         self.reward = d["reward"]
         self.radius = d["radius"]
